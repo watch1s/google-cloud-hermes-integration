@@ -1,0 +1,31 @@
+[Unit]
+Description=Hermes Cloud gateway
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=4
+[Service]
+User=hermes
+Group=hermes
+EnvironmentFile=/etc/hermes-cloud/gateway.env
+Environment=HOME=/home/hermes
+Environment=PATH=/home/hermes/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TELEGRAM_WEBHOOK_HOST=127.0.0.1
+Environment=TELEGRAM_WEBHOOK_PORT=8443
+Environment=TELEGRAM_ALLOW_ALL_USERS=false
+WorkingDirectory=/home/hermes
+ExecStart=/home/hermes/.local/bin/hermes gateway run
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/hermes
+ProtectKernelTunables=true
+ProtectControlGroups=true
+IPAddressDeny=169.254.169.254/32
+BindReadOnlyPaths=/run/systemd/resolve/stub-resolv.conf:/etc/resolv.conf
+[Install]
+WantedBy=multi-user.target

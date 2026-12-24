@@ -1,0 +1,18 @@
+[Unit]
+Description=Hermes Cloud delivery
+After=network-online.target hermes-cloud-gateway.service
+Wants=network-online.target hermes-cloud-gateway.service
+[Service]
+EnvironmentFile=/etc/hermes-cloud/delivery.env
+ExecStart=/usr/bin/python3 -I /opt/hermes-cloud/worker.py
+StateDirectory=hermes-delivery
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+[Install]
+WantedBy=multi-user.target

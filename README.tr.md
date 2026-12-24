@@ -1,0 +1,67 @@
+# Google Cloud üzerinde Hermes Agent
+
+[English](README.md) · **Türkçe** · [Telefon kurulumu](docs/telefon.md) · [Gerçek test sonuçları](docs/deneyimler.md)
+
+**Telefonda Hermes’i açınca 4 GB’lık makine uyanıyor. Ana ekrana dönünce 60 saniyelik kapanış sayacı başlıyor.** Telegram da aynı makineye görev gönderebiliyor.
+
+Bu depo, Hermes Agent’ı Google Cloud üzerinde talep üzerine çalıştıran sistemin kaynak kodunu, işletim rehberini ve gerçek test notlarını bir araya getiriyor. Sistem, Google AI Pro aboneliğine dahil olan aylık 10 ABD doları Google Cloud kredisiyle kuruldu; amaç sunucuyu gün boyu açık bırakmadan telefondan asistana ulaşmak.
+
+[Google’ın açıkladığı koşullara](https://support.google.com/googleone/answer/14534406?hl=tr) göre bu kredi Google Developer Program Premium üzerinden sunuluyor. Etkin Google AI Pro üyeliği geliştirici profiline bağlı olmalı. Aile paylaşımı bu avantajı kapsamıyor. Kredi aylık harcamayı sınırlamaz. Model erişimi ayrı bir hesap üzerinden yapılıyor.
+
+## Hangi durumlarda verimsiz olabilir?
+
+Bu düzen aralıklı kullanım için tasarlandı. Sürekli açık bir makineyle tam bir fatura dönemi boyunca karşılaştırılmadı; hangi seçeneğin daha ekonomik olacağı kullanım alışkanlığına bağlı. Mesaj göndermeseniz bile uygulamayı açmak makineyi başlatır. Sık ve kısa ziyaretlerde tekrar tekrar açılış bekleyebilirsiniz. Makine kapalıyken de disk maliyeti sürer.
+
+Anında yanıt bekliyorsanız açılış gecikmesini hesaba katın. Makine kapalıyken kendi içinde zamanlanmış görevler de çalışamaz.
+
+## Gerçek telefon denemesi
+
+**Telefon testinde** açılış isteğinden yaklaşık 12 saniye sonra VM çalışıyordu. Ana ekrana döndükten 60 saniye sonra kapanış başladı, 47 saniye sonra tamamlandı. Hermes’in bağlanması VM açılışından daha uzun sürebilir.
+
+## Nasıl çalışıyor?
+
+```mermaid
+flowchart LR
+    A[Android · MacroDroid] -->|POST /wake| R[Cloud Run · relay]
+    T[Telegram] -->|POST /telegram| R
+    R -->|IAM| C[Cloud Run · control]
+    S[Cloud Scheduler] -->|/tick| C
+    C <--> F[(Firestore)]
+    C -->|Başlat / durdur| V[Compute Engine · 4 GB]
+    V -->|/pull · iş durumu| C
+    H[Hermes Mobile] <-->|Tailscale HTTPS| V
+```
+
+MacroDroid yalnızca açılışı ve çıkışı bildirir. Mobil sohbet özel Tailscale bağlantısından geçer. Telegram mesajı ise makine kapalıyken Firestore kuyruğunda bekleyebilir. Mobil uygulamada bağlantı kurulmadan gönderilen bir mesaj için aynı teslim garantisi yoktur.
+
+| Olay | Sonuç |
+|---|---|
+| Hermes ön plana gelir | Açılış istenir. Mobil emniyet süresi yeniden 30 dakika olur. |
+| Ana ekrana dönülür | İlk geçerli çıkıştan 60 saniye sonra güvenli kapanış kontrol edilir. |
+| Süre dolmadan geri dönülür | Bekleyen kapanış iptal edilir. |
+| Çıkış kaybolur | Son açılıştan 30 dakika sonra, uygulama hâlâ açık olsa bile ilk güvenli fırsatta kapanır. |
+| Yalnız Telegram kullanılır | İş bittikten sonra 6 dakika boşta kalınca kapanış değerlendirilir. |
+| Ajan meşgul, kuyruk dolu veya durum bilgisi eski | Normal kapanış ertelenir. |
+
+> **Neden bu kadar sıkı sınırlar var?** 60 saniyelik çıkış sayacı, 30 dakikalık mobil üst sınır ve 6 dakikalık Telegram boşta kalma süresi, aylık 10 dolarlık krediyi korumak için konulan **150 saatlik aylık çalışma sınırına** göre bilinçli olarak dar tutuldu. Amaç, unutulan bir oturumun makineyi saatlerce boşta bırakmasını engellemek. Daha geniş bir bütçen varsa `LIMIT`, `IDLE`, `MOBILE_LIMIT` ve 60 saniyelik çıkış süresini [cloud/policy.py](cloud/policy.py) içinden değiştirebilirsin.
+
+## Nereden başlamalı?
+
+1. [Kurulum ve izinler](docs/kurulum.md) — Google Cloud, Hermes, OpenAI oturumu ve Tailscale.
+2. [Telefon kurulumu](docs/telefon.md) — iki MacroDroid makrosu ve uçtan uca deneme.
+3. [İşletim rehberi](docs/isletim.md) — Telegram komutları, maliyet sınırları ve sorun giderme.
+4. [Deneyim günlüğü](docs/deneyimler.md) — kararlar, hatalar ve gerçek zaman kayıtları.
+
+## Çevrimdışı doğrulama
+
+Depo kökünde Python 3.12 ile çalıştırılabilir. Bulut hesabı ve API anahtarı gerekmez.
+
+```bash
+python3 -m unittest -v test_policy
+```
+
+[Politika](cloud/policy.py) ve [testler](test_policy.py) zaman sınırlarını, yetkilendirmeyi ve kuyruk kurallarını içerir. [Cloud Run uygulaması](cloud/app.py) iki rolü aynı kaynaktan çalıştırır. [VM işçisi](worker.py) Telegram teslimini ve iş durumunu yönetir.
+
+**Kapsam.** Bu bir kurulum arşividir. Bulut kaynaklarının oluşturulması, cihaz eşleştirmesi ve hesap girişleri elle yapılır. Canlı sırlar, özel notlar, sohbet geçmişi ve MacroDroid dışa aktarımları dahil değildir. Aylık 150 saat uygulama içi bir sınırdır. 10 doların altında kalma garantisi vermez.
+
+**Lisans.** [MIT Lisansı](LICENSE) altında yayımlanmıştır.
