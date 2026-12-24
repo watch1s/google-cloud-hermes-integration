@@ -1,5 +1,7 @@
 # Hermes’i telefondan uyandırma notları
 
+[Genel bakış](../../README.tr.md) · [Kurulum](kurulum.md) · [Telefon](telefon.md) · [İşletim](isletim.md) · [English](../field-notes.md)
+
 ## 1 · Kredi bütçesi ve makine seçimi
 
 Aylık 10 dolarlık kredi araştırma, proje geliştirme ve kişisel asistanlık için ayrıldı. 1 GB seçeneğinde araçlar için az bellek kaldığından 4 GB makineyi gerektikçe çalıştırma yaklaşımı seçildi. Model çıkarımı uzaktaki sağlayıcıda kalıyor; VM yalnızca Hermes’i, proje araçlarını ve bağlantıları çalıştırıyor. Bunun bedeli ilk bağlantıda beklemek.

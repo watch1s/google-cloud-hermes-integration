@@ -1,6 +1,6 @@
 # Set up an on-demand Hermes VM
 
-[Overview](../README.md) · [Türkçe kurulum](kurulum.md) · [Android ekranları için Türkçe rehber](telefon.md)
+[Overview](../README.md) · [Android](android.md) · [Operations](operations.md) · [Field notes](field-notes.md) · [Türkçe](tr/kurulum.md)
 
 Start with a dedicated project, a working Hermes Agent installation, a private Telegram bot and a Google Cloud billing account. Check your available credits and set budget alerts before starting the VM. You can test the policy offline first.
 
@@ -61,4 +61,4 @@ gcloud compute instances describe hermes-agent --project="$PROJECT" --zone=us-ce
 
 No POST usually points to the trigger or phone permissions. Check the key for 403, the lock for 423 and the monthly allowance for 429. HTTP 202 means the request was accepted. Wait for the gateway before resending a stuck message to avoid duplicate work.
 
-Telegram commands are in Turkish. `/durum` checks status, `/uyut` requests sleep, `/kilitle` locks automatic wake and `/uyandir` unlocks and starts the VM. A stale heartbeat, pending delivery or active agent can delay shutdown. Check any independent VM runtime limits before starting long tasks.
+Telegram commands are `/status` (checks status without waking), `/sleep` (requests safe shutdown), `/lock` (blocks automatic wake), and `/wake` (unlocks and starts the VM). Turkish aliases (`/durum`, `/uyut`, `/kilitle`, `/uyandir`) are also accepted. See [operations](operations.md) for full details and troubleshooting. A stale heartbeat, pending delivery, or active agent can delay shutdown. Check any independent VM runtime limits before starting long tasks.

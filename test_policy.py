@@ -4,7 +4,7 @@ import unittest
 
 class Policy(unittest.TestCase):
     def setUp(self):
-        self.msg = {"from":{"id":5,"is_bot":False},"chat":{"type":"private","id":5},"text":"merhaba"}
+        self.msg = {"from":{"id":5,"is_bot":False},"chat":{"type":"private","id":5},"text":"hello"}
         self.data = {"update_id":1,"message":self.msg}
 
     def test_owner(self):
@@ -32,9 +32,25 @@ class Policy(unittest.TestCase):
         self.msg["text"]="/start "+"b"*24
         self.assertEqual(command(self.data),"pair")
 
+    def test_commands(self):
+        cases = [
+            ("/status", "/status"),
+            ("/wake", "/wake"),
+            ("/sleep", "/sleep"),
+            ("/lock", "/lock"),
+            ("/durum", "/status"),
+            ("/uyandir", "/wake"),
+            ("/uyut", "/sleep"),
+            ("/kilitle", "/lock"),
+            ("plain message", "task"),
+        ]
+        for text, expected in cases:
+            self.msg["text"] = text
+            self.assertEqual(command(self.data), expected)
+
     def test_lock(self):
-        self.msg["text"]="/kilitle"
-        self.assertEqual(command(self.data),"/kilitle")
+        self.msg["text"]="/lock"
+        self.assertEqual(command(self.data),"/lock")
         self.assertIsNone(decide({"locked":True,"wake":True},"TERMINATED",800))
         s={"beat":799,"last":799,"sleep":True,"locked":True}
         self.assertEqual(decide(s,"RUNNING",800),"stop")

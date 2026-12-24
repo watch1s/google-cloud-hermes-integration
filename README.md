@@ -1,6 +1,6 @@
 # Hermes Agent on Google Cloud
 
-**English** · [Türkçe rehber](README.tr.md) · [Setup](docs/setup.md) · [Android macros](docs/setup.md#3-configure-android) · [Field notes in Turkish](docs/deneyimler.md)
+**English** · [Türkçe](README.tr.md) · [Setup](docs/setup.md) · [Android](docs/android.md) · [Operations](docs/operations.md) · [Field notes](docs/field-notes.md)
 
 Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 60-second shutdown timer starts. If the agent is still working, the controller waits for it to finish. Telegram can wake the same machine while your phone is offline.
 
@@ -55,7 +55,7 @@ Run from the repository root with Python 3.12. No cloud credentials, dependencie
 python3 -m unittest -v test_policy
 ```
 
-Read the [decision rules](cloud/policy.py), [tests](test_policy.py), [Cloud Run routes](cloud/app.py) and [VM delivery worker](worker.py). The [setup guide](docs/setup.md) covers the manual infrastructure and account steps. This repository is a reference implementation for a single owner. It does not provision a Google Cloud project for you.
+Read the [decision rules](cloud/policy.py), [tests](test_policy.py), [Cloud Run routes](cloud/app.py), and [VM delivery worker](worker.py). Full guides cover [setup](docs/setup.md), [Android automation](docs/android.md), [operations and Telegram commands](docs/operations.md), and [field notes](docs/field-notes.md). This repository is a reference implementation for a single owner and does not provision a Google Cloud project automatically.
 
 ## License
 

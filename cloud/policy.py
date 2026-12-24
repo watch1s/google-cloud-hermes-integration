@@ -5,6 +5,16 @@ import re
 LIMIT = 150 * 3600
 IDLE = 360
 MOBILE_LIMIT = 30 * 60
+COMMANDS = {
+    "/status": "/status",
+    "/wake": "/wake",
+    "/sleep": "/sleep",
+    "/lock": "/lock",
+    "/durum": "/status",
+    "/uyandir": "/wake",
+    "/uyut": "/sleep",
+    "/kilitle": "/lock",
+}
 
 
 def validate(data, supplied, expected, owner):
@@ -33,7 +43,7 @@ def command(data):
     text = data.get("message", {}).get("text", "")
     if re.fullmatch(r"/start [0-9a-f]{24}", text):
         return "pair"
-    return text if text in ("/durum", "/uyandir", "/uyut", "/kilitle") else "task"
+    return COMMANDS.get(text, "task")
 
 
 def decide(state, vm, now):

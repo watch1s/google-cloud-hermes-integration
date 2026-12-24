@@ -1,5 +1,7 @@
 # Android ile açılış ve kapanış
 
+[Genel bakış](../../README.tr.md) · [Kurulum](kurulum.md) · [İşletim](isletim.md) · [Deneyimler](deneyimler.md) · [English](../android.md)
+
 Telefonda Tailscale bağlı, Hermes Agent özel HTTPS adresiyle eşleşmiş ve MacroDroid etkin olmalı. Önce açık makinede Hermes’e bağlanmayı doğrula. Uygulamanın kayıtlı Direct adresini değiştirme.
 
 ## İki makro

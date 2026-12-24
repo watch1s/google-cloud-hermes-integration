@@ -65,9 +65,9 @@ else:
 
     def notify(s):
         if s.get("notify") and s["vm"]=="TERMINATED":
-            text="Sunucu kapatıldı. Google Cloud doğruladı."
+            text="Server stopped (confirmed by Google Cloud)."
             if s.get("locked"):
-                text+=" Kilit açık. Yalnız /uyandir ile başlar."
+                text+=" Lock is active. Send /wake to start it again."
             try:
                 r=requests.post("https://api.telegram.org/bot"+env["BOT_TOKEN"]+"/sendMessage",
                                 json={"chat_id":int(owner),"text":text},timeout=5)
@@ -134,35 +134,35 @@ else:
             s=read()
             if cmd=="pair":
                 return jsonify({})
-            if cmd=="/durum":
+            if cmd=="/status":
                 try:
                     refresh(s)
                 except Exception:
-                    return reply("Google Cloud durumu doğrulanamadı. Daha sonra tekrar dene.")
+                    return reply("Could not verify Google Cloud status. Please try again later.")
                 sec=int(s.get("used",0))
-                mode="Kilitli" if s.get("locked") else "Kilitsiz"
-                return reply(f"VM {s['vm']} · {mode} · Aylık tahmini süre {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150 saat · Bekleyen {s.get('pending',0)}")
+                mode="Locked" if s.get("locked") else "Unlocked"
+                return reply(f"VM {s['vm']} · {mode} · Monthly estimate {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150h · Pending {s.get('pending',0)}")
             job=jobs.document(str(data["update_id"]))
             if job.get().exists:
                 return jsonify({})
             queued=cmd=="task"
-            stopping=cmd in ("/kilitle","/uyut")
+            stopping=cmd in ("/lock","/sleep")
             if queued and s.get("locked"):
                 job.create({"at":now,"expires":datetime.fromtimestamp(now+604800,timezone.utc)})
-                return reply("Kilitli. Mesaj kuyruğa alınmadı. Açmak için /uyandir")
+                return reply("Locked. Message was not queued. Send /wake to unlock.")
             if not stopping and s.get("used",0)>=LIMIT and s.get("month")==datetime.now(timezone.utc).strftime("%Y-%m"):
-                return reply("Aylık çalışma sınırı doldu. Görev alınmadı.")
+                return reply("Monthly runtime limit reached. Task was not queued.")
             if queued and s.get("pending",0)>=24:
-                return reply("Kuyruk dolu. Lütfen daha sonra tekrar dene.")
+                return reply("Queue is full. Please try again later.")
             if stopping:
                 if s.get("pending"):
-                    return reply("Bekleyen iş var. Komut uygulanmadı.")
-                if cmd=="/kilitle":
+                    return reply("Pending work exists. Command was not applied.")
+                if cmd=="/lock":
                     s["locked"]=True
                 clear_mobile(s)
                 s.update(sleep=True,wake=False)
             else:
-                if cmd=="/uyandir":
+                if cmd=="/wake":
                     s["locked"]=False
                 s.pop("close_at",None)
                 s.update(last=now,wake=True,sleep=False)
@@ -174,22 +174,22 @@ else:
             batch.create(job,row)
             batch.set(ref,s)
             batch.commit()
-            if stopping or cmd=="/uyandir" or s.get("vm")!="RUNNING":
+            if stopping or cmd=="/wake" or s.get("vm")!="RUNNING":
                 try:
                     power(s,now)
                 except Exception:
-                    return reply("İstek kaydedildi. Google Cloud işlemi doğrulanamadı. /durum ile kontrol et.")
+                    return reply("Request saved, but the Google Cloud operation could not be verified. Check with /status.")
             if stopping:
-                prefix="Kilitli. " if s.get("locked") else ""
+                prefix="Locked. " if s.get("locked") else ""
                 if s["vm"]=="TERMINATED":
-                    return reply(prefix+"Sunucu zaten kapalı.")
+                    return reply(prefix+"Server is already stopped.")
                 if s["vm"]=="STOPPING":
-                    return reply(prefix+"Kapanıyor. Durduğunda bildireceğim.")
-                return reply(prefix+"Kapanış bekliyor. Etkin iş veya sunucu durumu kontrol ediliyor.")
+                    return reply(prefix+"Stopping now. You will be notified once it halts.")
+                return reply(prefix+"Shutdown queued. Checking active work and server status.")
             if s["vm"]!="RUNNING":
-                return reply("İstek alındı. Makine hazırlanıyor.")
-            if cmd=="/uyandir":
-                return reply("Kilit kaldırıldı. Makine açık.")
+                return reply("Request received. Starting the VM.")
+            if cmd=="/wake":
+                return reply("Lock cleared. Server is running.")
             return jsonify({})
 
     @app.post("/tick")
@@ -215,7 +215,7 @@ else:
                 row=doc.get().to_dict() or {}
                 if "payload" in row:
                     s["pending"]=max(0,s.get("pending",0)-1)
-                    s.update(last=now,result="Ağ geçidine teslim edildi")
+                    s.update(last=now,result="Delivered to gateway")
                     batch=db.batch()
                     batch.update(doc,{"payload":firestore.DELETE_FIELD,"order":firestore.DELETE_FIELD})
                     batch.set(ref,s)

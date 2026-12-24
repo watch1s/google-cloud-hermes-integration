@@ -1,6 +1,6 @@
 # Google Cloud üzerinde Hermes Agent
 
-[English](README.md) · **Türkçe** · [Telefon kurulumu](docs/telefon.md) · [Gerçek test sonuçları](docs/deneyimler.md)
+[English](README.md) · **Türkçe** · [Kurulum](docs/tr/kurulum.md) · [Telefon](docs/tr/telefon.md) · [İşletim](docs/tr/isletim.md) · [Deneyimler](docs/tr/deneyimler.md)
 
 **Telefonda Hermes’i açınca 4 GB’lık makine uyanıyor. Ana ekrana dönünce 60 saniyelik kapanış sayacı başlıyor.** Telegram da aynı makineye görev gönderebiliyor.
 
@@ -47,10 +47,10 @@ MacroDroid yalnızca açılışı ve çıkışı bildirir. Mobil sohbet özel Ta
 
 ## Nereden başlamalı?
 
-1. [Kurulum ve izinler](docs/kurulum.md) — Google Cloud, Hermes, OpenAI oturumu ve Tailscale.
-2. [Telefon kurulumu](docs/telefon.md) — iki MacroDroid makrosu ve uçtan uca deneme.
-3. [İşletim rehberi](docs/isletim.md) — Telegram komutları, maliyet sınırları ve sorun giderme.
-4. [Deneyim günlüğü](docs/deneyimler.md) — kararlar, hatalar ve gerçek zaman kayıtları.
+1. [Kurulum ve izinler](docs/tr/kurulum.md) — Google Cloud, Hermes, OpenAI oturumu ve Tailscale.
+2. [Telefon kurulumu](docs/tr/telefon.md) — iki MacroDroid makrosu ve uçtan uca deneme.
+3. [İşletim rehberi](docs/tr/isletim.md) — Telegram komutları, maliyet sınırları ve sorun giderme.
+4. [Deneyim günlüğü](docs/tr/deneyimler.md) — kararlar, hatalar ve gerçek zaman kayıtları.
 
 ## Çevrimdışı doğrulama
 

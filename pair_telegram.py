@@ -30,14 +30,14 @@ def owner(updates, phrase, start):
 
 def main():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        return "Etkileşimli terminal gerekiyor."
+        return "Interactive terminal required."
     folder = Path.home() / ".config" / "hermes-cloud"
     dest = folder / "telegram.env"
     if dest.exists():
-        return "Kayıtlı bot korunuyor."
-    token = getpass("BotFather anahtarı (görünmez): ").strip()
+        return "Existing bot configuration was kept."
+    token = getpass("BotFather token (hidden): ").strip()
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{25,}", token):
-        return "Geçersiz anahtar biçimi."
+        return "Invalid token format."
     client = build_opener(ProxyHandler({}), NoRedirect())
 
     def call(method, data=b""):
@@ -51,13 +51,13 @@ def main():
     bot = call("getMe")
     status = call("getWebhookInfo")
     if not bot.get("is_bot") or status.get("url") or status.get("pending_update_count"):
-        return "Webhook veya bekleyen mesaj var. Botu değiştirmedim. Ayrı bir bot gerekli."
-    print("Doğrulandı: @" + bot["username"])
-    if input("Bot yalnızca Hermes içinse ve başka yerde çalışmıyorsa EVET yaz: ") != "EVET":
-        return "İşlem iptal edildi."
+        return "Active webhook or pending updates found. No changes were made. Use a dedicated bot."
+    print("Verified: @" + bot["username"])
+    if input("Type YES if this bot is dedicated to Hermes and not running elsewhere: ") != "YES":
+        return "Operation cancelled."
     start = int(time.time())
     phrase = "/start " + secrets.token_hex(12)
-    print("Telegram'da bu bota özel mesaj olarak gönder:\n" + phrase, flush=True)
+    print("Send this exact private message to the bot in Telegram:\n" + phrase, flush=True)
     while time.time() - start < 240:
         uid = owner(call("getUpdates", b"timeout=8"), phrase, start)
         if uid:
@@ -65,14 +65,14 @@ def main():
             fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as stream:
                 stream.write(f"TELEGRAM_BOT_TOKEN={token}\nTELEGRAM_ALLOWED_USERS={uid}\n")
-            print("Eşleşme tamamlandı. Bot henüz etkinleştirilmedi.")
+            print("Pairing complete. The bot has not been enabled yet.")
             return
         time.sleep(1)
-    return "Eşleştirme süresi doldu."
+    return "Pairing timed out."
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except (Exception, KeyboardInterrupt):
-        sys.exit("Bağlantı kesildi veya Telegram isteği reddetti. Gizli bilgiler gösterilmedi.")
+        sys.exit("Connection lost or Telegram rejected the request. Secrets were not printed.")
