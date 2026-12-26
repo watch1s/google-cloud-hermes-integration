@@ -326,6 +326,33 @@ class AppTests(unittest.TestCase):
         self.assertEqual(content, b'{"ok":true}')
         self.assertEqual(calls, ["Bearer tok-stale", "Bearer tok-fresh"])
 
+    def test_relay_wake_supports_custom_header_names(self):
+        import hashlib
+        key = "a" * 64
+        digest = hashlib.sha256(key.encode()).hexdigest()
+        forwarded = []
+
+        def fake_post(url, json=None, timeout=20, headers=None):
+            forwarded.append((url, json))
+            return _FakeHttpResponse(202, {}, b'{"status":"queued"}')
+
+        mod, req, _, _ = _load_app(
+            {
+                "MODE": "relay",
+                "OWNER": "5",
+                "CONTROL": "https://ctrl.example",
+                "WEBHOOK_SECRET": "sec",
+                "PHONE_SHA256": digest,
+                "PHONE_KEY_HEADER": "X-Custom-Key",
+                "PHONE_EVENT_HEADER": "X-Custom-Event",
+            },
+            requests_post=fake_post,
+        )
+        req.set(None, {"X-Custom-Key": key, "X-Custom-Event": "close"})
+        body, status, _ = mod.app.routes["/wake"]()
+        self.assertEqual(status, 202)
+        self.assertEqual(forwarded, [("https://ctrl.example/phone-wake", {"event": "close"})])
+
     def test_control_uses_zone_and_instance_env_vars(self):
         default_mod, _, _, _ = _load_app(
             {"MODE": "control", "PROJECT": "p1", "OWNER": "5", "BOT_TOKEN": "t"}

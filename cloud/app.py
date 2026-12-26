@@ -46,9 +46,11 @@ if env["MODE"] == "relay":
 
     @app.post("/wake")
     def wake():
-        if not valid_phone_key(request.headers.get("X-Hermes-Key",""),env.get("PHONE_SHA256","")):
+        key_header = env.get("PHONE_KEY_HEADER", "X-Hermes-Key")
+        event_header = env.get("PHONE_EVENT_HEADER", "X-Hermes-Event")
+        if not valid_phone_key(request.headers.get(key_header,""),env.get("PHONE_SHA256","")):
             abort(403)
-        event = request.headers.get("X-Hermes-Event", "open")
+        event = request.headers.get(event_header, "open")
         if event not in ("open", "close", "present"):
             abort(400)
         return forward("/phone-wake", {"event":event})

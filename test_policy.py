@@ -109,18 +109,17 @@ class Policy(unittest.TestCase):
 
     def test_phone_close(self):
         from cloud.policy import mobile_event, CLOSE_DELAY
-        self.assertEqual(CLOSE_DELAY, 600)
+        self.assertEqual(CLOSE_DELAY, 60)
         s=dict(vm="RUNNING",last=0,beat=800)
         self.assertEqual(mobile_event(s,790,"open")[1],200)
         self.assertIsNone(decide(s,"RUNNING",800))
         self.assertEqual(mobile_event(s,800,"close"),("scheduled",202))
         for event in ["close","present"]:
             self.assertEqual(mobile_event(s,840,event),("ignored",200))
-        s["beat"]=1390
-        self.assertIsNone(decide(s,"RUNNING",1399))
-        self.assertEqual(decide(s,"RUNNING",1400),"stop")
-        for prop in [dict(busy=True),dict(pending=1),dict(beat=1100)]:
-            self.assertIsNone(decide({**s,**prop},"RUNNING",1400))
+        self.assertIsNone(decide(s,"RUNNING",859))
+        self.assertEqual(decide(s,"RUNNING",860),"stop")
+        for prop in [dict(busy=True),dict(pending=1),dict(beat=600)]:
+            self.assertIsNone(decide({**s,**prop},"RUNNING",860))
 
     def test_reopen_and_fallback(self):
         from cloud.policy import mobile_event, MOBILE_LIMIT

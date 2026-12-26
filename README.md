@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [Setup](docs/setup.md) · [Android](docs/android.md) · [Operations](docs/operations.md) · [Field notes](docs/field-notes.md)
 
-Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 10-minute shutdown timer starts. If the agent is still working, the controller waits and resets the timer once work completes. Telegram can wake the same machine while your phone is offline, or hold it awake with `/stay`.
+Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 60-second shutdown timer starts. If the agent is still working, the controller waits and resets the timer once work completes. Telegram can wake the same machine while your phone is offline, or hold it awake with `/stay`.
 
 This setup runs on the **$10 monthly Google Cloud credit included with a Google AI Pro subscription**. The goal is to pay for VM time only when the assistant is actually needed, instead of leaving an idle server running overnight.
 
@@ -42,8 +42,8 @@ flowchart LR
     M[Hermes Mobile] <-->|Tailscale HTTPS| V
 ```
 
-- **Built around a 150-hour monthly allowance:** Guardrails—a 10-minute exit timer (`CLOSE_DELAY`), a 2-hour mobile ceiling (`MOBILE_LIMIT`) with a 30-minute active sliding extension (`ACTIVE_EXTEND`), a 4-hour `/stay` hold (`STAY_LIMIT`), a 6-minute Telegram idle timeout (`IDLE`), and a 10-minute dead-worker fail-safe (`STALE_FORCE_STOP`)—protect the $10 monthly credit without cutting off active sessions. Adjust them in [cloud/policy.py](cloud/policy.py) for a different budget. Disk, networking and supporting services add costs outside this counter, and a full month’s bill has not been verified yet.
-- **Return within 10 minutes** to cancel a pending shutdown.
+- **Built around a 150-hour monthly allowance:** Guardrails—a 60-second exit timer (`CLOSE_DELAY`), a 2-hour mobile ceiling (`MOBILE_LIMIT`) with a 30-minute active sliding extension (`ACTIVE_EXTEND`), a 4-hour `/stay` hold (`STAY_LIMIT`), a 6-minute Telegram idle timeout (`IDLE`), and a 10-minute dead-worker fail-safe (`STALE_FORCE_STOP`)—protect the $10 monthly credit without cutting off active sessions. Adjust them in [cloud/policy.py](cloud/policy.py) for a different budget. Disk, networking and supporting services add costs outside this counter, and a full month’s bill has not been verified yet.
+- **Return within 60 seconds** to cancel a pending shutdown.
 - **Missed exit event?** The next safe idle check after 2 hours from the last open (or 30 minutes after the last active work past that ceiling) stops the VM.
 - **Telegram only?** The normal idle timeout is six minutes, or send `/stay` (`/tut`) to hold the VM awake for 4 hours. The phone macros are optional.
 
