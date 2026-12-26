@@ -636,8 +636,14 @@ class AppTests(unittest.TestCase):
             mod.app.routes["/pull"]()
         self.assertEqual(len(sent), 1)
         self.assertTrue(sent[0][0].endswith("/sendMessage"))
-        self.assertIn("5 dakika", sent[0][1]["text"])
+        self.assertIn("5 min", sent[0][1]["text"])
         self.assertIn("inline_keyboard", sent[0][1]["reply_markup"])
+        warn_labels = [
+            btn["text"]
+            for row in sent[0][1]["reply_markup"]["inline_keyboard"]
+            for btn in row
+        ]
+        self.assertEqual(warn_labels, ["⏱ +30m", "⏱ +1h", "🛑 Stop Now", "🔒 Lock"])
         self.assertEqual(store["system/state"]["warned_until"], 1900)
         # Next /pull at t=1606 -> no duplicate warning!
         with patch.object(mod.time, "time", return_value=1606):
@@ -686,12 +692,23 @@ class AppTests(unittest.TestCase):
             resp = mod.app.routes["/enqueue"]()
         self.assertEqual(resp["method"], "answerCallbackQuery")
         self.assertEqual(resp["callback_query_id"], "cb-ext60")
+        self.assertEqual(resp["text"], "Session extended by +1h")
         self.assertNotIn("close_at", store["system/state"])
         self.assertEqual(store["system/state"]["stay_until"], 5200)
         self.assertEqual(len(tg_calls), 1)
         self.assertTrue(tg_calls[0][0].endswith("/editMessageText"))
         self.assertEqual(tg_calls[0][1]["message_id"], 77)
+        self.assertIn("✅ Session extended by +1h.", tg_calls[0][1]["text"])
         self.assertIn("inline_keyboard", tg_calls[0][1]["reply_markup"])
+        panel_labels = [
+            btn["text"]
+            for row in tg_calls[0][1]["reply_markup"]["inline_keyboard"]
+            for btn in row
+        ]
+        self.assertEqual(
+            panel_labels,
+            ["⏱ +30m", "⏱ +1h", "🛑 Stop Now", "🔒 Lock", "🔄 Refresh"],
+        )
 
     def test_control_callback_sleep_stops_immediately(self):
         tg_calls = []
@@ -735,10 +752,17 @@ class AppTests(unittest.TestCase):
         with patch.object(mod.time, "time", return_value=1600):
             resp = mod.app.routes["/enqueue"]()
         self.assertEqual(resp["method"], "answerCallbackQuery")
+        self.assertEqual(resp["text"], "Shutdown started")
         self.assertEqual(len(session.post_calls), 1)
         self.assertTrue(session.post_calls[0][0].endswith("/stop"))
         self.assertEqual(len(tg_calls), 1)
         self.assertTrue(tg_calls[0][0].endswith("/editMessageText"))
+        stopped_labels = [
+            btn["text"]
+            for row in tg_calls[0][1]["reply_markup"]["inline_keyboard"]
+            for btn in row
+        ]
+        self.assertEqual(stopped_labels, ["🟢 Start", "🔒 Lock", "🔄 Refresh"])
 
 
 if __name__ == "__main__":

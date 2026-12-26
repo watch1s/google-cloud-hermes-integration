@@ -1,8 +1,8 @@
 # Hermes Agent on Google Cloud
 
-**English** · [Türkçe](README.tr.md) · [Setup](docs/setup.md) · [Android](docs/android.md) · [Operations](docs/operations.md) · [Field notes](docs/field-notes.md)
+**English** · [Türkçe](README.tr.md) · [Setup](docs/setup.md) · [Agent Skill](skills/google-cloud-hermes-setup/SKILL.md) · [Android](docs/android.md) · [Operations](docs/operations.md) · [Field notes](docs/field-notes.md)
 
-Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 15-minute shutdown timer starts: if you do not return within 10 minutes, Telegram sends an interactive warning with `+30m` / `+1h` / `Stop now` buttons. If the agent is still working, the controller waits and resets the timer once work completes. Telegram can also manage sessions anytime with `/status` or `/panel`.
+Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 15-minute shutdown timer starts: if you do not return within 10 minutes, Telegram sends an interactive warning with `+30m` / `+1h` / `Stop Now` / `Lock` buttons. If the agent is still working, the controller waits and resets the timer once work completes. Telegram can also manage sessions anytime with `/status` or `/panel`.
 
 This setup runs on the **$10 monthly Google Cloud credit included with a Google AI Pro subscription**. The goal is to pay for VM time only when the assistant is actually needed, instead of leaving an idle server running overnight.
 
@@ -55,7 +55,7 @@ Run from the repository root with Python 3.12+. No cloud credentials, dependenci
 python3 -m unittest discover -v -p "test_*.py"
 ```
 
-Read the [decision rules](cloud/policy.py), [tests](test_policy.py), [Cloud Run routes](cloud/app.py), and [VM delivery worker](worker.py). Full guides cover [setup](docs/setup.md), [Android automation](docs/android.md), [operations and Telegram commands](docs/operations.md), and [field notes](docs/field-notes.md). This repository is a reference implementation for a single owner and does not provision a Google Cloud project automatically.
+Read the [decision rules](cloud/policy.py), [tests](test_policy.py), [Cloud Run routes](cloud/app.py), and [VM delivery worker](worker.py). Full guides cover [setup](docs/setup.md), [Android automation](docs/android.md), [operations and Telegram commands](docs/operations.md), and [field notes](docs/field-notes.md). For AI coding agents (Antigravity, Claude Code, Codex, Gemini CLI), load the portable setup skill at [skills/google-cloud-hermes-setup/SKILL.md](skills/google-cloud-hermes-setup/SKILL.md) to provision or upgrade the stack from scratch with built-in budget and safety guardrails.
 
 ## License
 

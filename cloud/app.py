@@ -134,25 +134,25 @@ else:
             return {
                 "inline_keyboard": [
                     [
-                        {"text": "⏱ +30 Dk", "callback_data": "ctrl:ext30"},
-                        {"text": "⏱ +1 Saat", "callback_data": "ctrl:ext60"},
+                        {"text": "⏱ +30m", "callback_data": "ctrl:ext30"},
+                        {"text": "⏱ +1h", "callback_data": "ctrl:ext60"},
                     ],
                     [
-                        {"text": "🛑 Hemen Kapat", "callback_data": "ctrl:sleep"},
-                        {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"},
+                        {"text": "🛑 Stop Now", "callback_data": "ctrl:sleep"},
+                        {"text": "🔒 Lock", "callback_data": "ctrl:lock"},
                     ],
-                    [{"text": "🔄 Yenile", "callback_data": "ctrl:status"}],
+                    [{"text": "🔄 Refresh", "callback_data": "ctrl:status"}],
                 ]
             }
         lock_btn = (
-            {"text": "🔓 Kilidi Aç", "callback_data": "ctrl:wake"}
+            {"text": "🔓 Unlock", "callback_data": "ctrl:wake"}
             if s.get("locked")
-            else {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"}
+            else {"text": "🔒 Lock", "callback_data": "ctrl:lock"}
         )
         return {
             "inline_keyboard": [
-                [{"text": "🟢 Başlat", "callback_data": "ctrl:wake"}, lock_btn],
-                [{"text": "🔄 Yenile", "callback_data": "ctrl:status"}],
+                [{"text": "🟢 Start", "callback_data": "ctrl:wake"}, lock_btn],
+                [{"text": "🔄 Refresh", "callback_data": "ctrl:status"}],
             ]
         }
 
@@ -160,12 +160,12 @@ else:
         return {
             "inline_keyboard": [
                 [
-                    {"text": "⏱ +30 Dk", "callback_data": "ctrl:ext30"},
-                    {"text": "⏱ +1 Saat", "callback_data": "ctrl:ext60"},
+                    {"text": "⏱ +30m", "callback_data": "ctrl:ext30"},
+                    {"text": "⏱ +1h", "callback_data": "ctrl:ext60"},
                 ],
                 [
-                    {"text": "🛑 Hemen Kapat", "callback_data": "ctrl:sleep"},
-                    {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"},
+                    {"text": "🛑 Stop Now", "callback_data": "ctrl:sleep"},
+                    {"text": "🔒 Lock", "callback_data": "ctrl:lock"},
                 ],
             ]
         }
@@ -189,9 +189,9 @@ else:
         reason, deadline = warn
         mins = max(1, (deadline - now + 59) // 60)
         text = (
-            f"⏳ Hermes ~{mins} dakika içinde kapanacak."
+            f"⏳ Hermes will shut down in ~{mins} min."
             if reason == "close"
-            else f"⏰ Oturumun bitmesine ~{mins} dakika kaldı."
+            else f"⏰ Session ends in ~{mins} min."
         )
         try:
             r = requests.post(
@@ -294,9 +294,9 @@ else:
                     try:
                         refresh(s)
                     except Exception:
-                        return answer_cb(cb_id, "Google Cloud durumu alınamadı.")
+                        return answer_cb(cb_id, "Could not verify Google Cloud status.")
                     edit_panel(msg_id, status_text(s), panel_markup(s))
-                    return answer_cb(cb_id, "Güncellendi")
+                    return answer_cb(cb_id, "Refreshed")
                 job = jobs.document(str(data["update_id"]))
                 if job.get().exists:
                     return answer_cb(cb_id)
@@ -304,9 +304,9 @@ else:
                 if action in ("ext30", "ext60"):
                     if s.get("locked"):
                         job.create({"at": now, "expires": datetime.fromtimestamp(now + 604800, timezone.utc)})
-                        return answer_cb(cb_id, "Kilitli. Önce kilidi açın.")
+                        return answer_cb(cb_id, "Locked. Unlock first.")
                     if s.get("used", 0) >= LIMIT and s.get("month") == datetime.now(timezone.utc).strftime("%Y-%m"):
-                        return answer_cb(cb_id, "Aylık 150 saat sınırına ulaşıldı.")
+                        return answer_cb(cb_id, "Monthly 150h runtime limit reached.")
                     delta = 1800 if action == "ext30" else 3600
                     extend_session(s, now, delta)
                     batch = db.batch()
@@ -317,16 +317,16 @@ else:
                         try:
                             power(s, now)
                         except Exception:
-                            return answer_cb(cb_id, "Uzatıldı, VM durumu kontrol edilemedi.")
+                            return answer_cb(cb_id, "Extended, but VM status could not be verified.")
                     else:
                         s["checked"] = now
-                    label = "+30 dk" if action == "ext30" else "+1 saat"
-                    edit_panel(msg_id, f"✅ Oturum {label} uzatıldı.\n{status_text(s)}", panel_markup(s))
-                    return answer_cb(cb_id, f"Oturum {label} uzatıldı")
+                    label = "+30m" if action == "ext30" else "+1h"
+                    edit_panel(msg_id, f"✅ Session extended by {label}.\n{status_text(s)}", panel_markup(s))
+                    return answer_cb(cb_id, f"Session extended by {label}")
                 if action in ("sleep", "lock"):
                     if s.get("pending"):
                         if next_queued() is not None:
-                            return answer_cb(cb_id, "Bekleyen iş var, uygulanmadı.")
+                            return answer_cb(cb_id, "Pending work exists; command not applied.")
                         s["pending"] = 0
                     if action == "lock":
                         s["locked"] = True
@@ -335,7 +335,7 @@ else:
                     s.update(sleep=True, wake=False)
                 elif action == "wake":
                     if s.get("used", 0) >= LIMIT and s.get("month") == datetime.now(timezone.utc).strftime("%Y-%m"):
-                        return answer_cb(cb_id, "Aylık 150 saat sınırına ulaşıldı.")
+                        return answer_cb(cb_id, "Monthly 150h runtime limit reached.")
                     s["locked"] = False
                     s.pop("close_at", None)
                     s.pop("warned_until", None)
@@ -347,8 +347,8 @@ else:
                 try:
                     power(s, now)
                 except Exception:
-                    return answer_cb(cb_id, "Kaydedildi, GCP işlemi doğrulanamadı.")
-                toast = {"sleep": "Kapanış başlatıldı", "lock": "Kilitlendi ve kapatılıyor", "wake": "Başlatılıyor"}.get(action, "Tamam")
+                    return answer_cb(cb_id, "Saved, but GCP operation could not be verified.")
+                toast = {"sleep": "Shutdown started", "lock": "Locked and stopping", "wake": "Starting VM"}.get(action, "Done")
                 edit_panel(msg_id, status_text(s), panel_markup(s))
                 return answer_cb(cb_id, toast)
             job=jobs.document(str(data["update_id"]))
