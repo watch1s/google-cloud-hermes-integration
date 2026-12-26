@@ -11,12 +11,14 @@ import requests
 try:
     from cloud.policy import (
         command, decide, validate, valid_webhook_secret, valid_update,
-        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event, clear_mobile,
+        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event,
+        clear_mobile, active_deadline, should_warn, extend_session,
     )
 except ImportError:
     from policy import (
         command, decide, validate, valid_webhook_secret, valid_update,
-        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event, clear_mobile,
+        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event,
+        clear_mobile, active_deadline, should_warn, extend_session,
     )
 
 app = Flask(__name__, static_folder=None)
@@ -102,6 +104,112 @@ else:
             except Exception:
                 print("Notification pending",flush=True)
 
+    def bot_api(method):
+        return "https://api.telegram.org/bot" + env["BOT_TOKEN"] + "/" + method
+
+    def fmt_rem(seconds):
+        return f"{seconds//3600}h{seconds%3600//60:02}m" if seconds >= 3600 else f"{max(1, (seconds+59)//60)}m"
+
+    def status_text(s):
+        sec = int(s.get("used", 0))
+        mode = "Locked" if s.get("locked") else "Unlocked"
+        now_ts = s.get("checked") or int(time.time())
+        extra = ""
+        active = active_deadline(s)
+        if active and s.get("vm") == "RUNNING":
+            reason, deadline = active
+            rem = int(deadline) - now_ts
+            if rem > 0:
+                if reason == "stay":
+                    label = f"Stay {rem//3600}h{rem%3600//60:02}m" if rem >= 3600 else f"Stay {max(1, rem//60)}m"
+                elif reason == "close":
+                    label = f"Closing in {fmt_rem(rem)}"
+                else:
+                    label = f"Session {fmt_rem(rem)}"
+                extra = f" · {label}"
+        return f"VM {s.get('vm','UNKNOWN')} · {mode}{extra} · Monthly estimate {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150h · Pending {s.get('pending',0)}"
+
+    def panel_markup(s):
+        if s.get("vm") == "RUNNING" and not s.get("sleep"):
+            return {
+                "inline_keyboard": [
+                    [
+                        {"text": "⏱ +30 Dk", "callback_data": "ctrl:ext30"},
+                        {"text": "⏱ +1 Saat", "callback_data": "ctrl:ext60"},
+                    ],
+                    [
+                        {"text": "🛑 Hemen Kapat", "callback_data": "ctrl:sleep"},
+                        {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"},
+                    ],
+                    [{"text": "🔄 Yenile", "callback_data": "ctrl:status"}],
+                ]
+            }
+        lock_btn = (
+            {"text": "🔓 Kilidi Aç", "callback_data": "ctrl:wake"}
+            if s.get("locked")
+            else {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"}
+        )
+        return {
+            "inline_keyboard": [
+                [{"text": "🟢 Başlat", "callback_data": "ctrl:wake"}, lock_btn],
+                [{"text": "🔄 Yenile", "callback_data": "ctrl:status"}],
+            ]
+        }
+
+    def warn_markup():
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": "⏱ +30 Dk", "callback_data": "ctrl:ext30"},
+                    {"text": "⏱ +1 Saat", "callback_data": "ctrl:ext60"},
+                ],
+                [
+                    {"text": "🛑 Hemen Kapat", "callback_data": "ctrl:sleep"},
+                    {"text": "🔒 Kilitle", "callback_data": "ctrl:lock"},
+                ],
+            ]
+        }
+
+    def edit_panel(msg_id, text, markup):
+        if not msg_id:
+            return
+        try:
+            requests.post(
+                bot_api("editMessageText"),
+                json={"chat_id": int(owner), "message_id": msg_id, "text": text, "reply_markup": markup},
+                timeout=5,
+            )
+        except Exception:
+            print("Panel edit skipped", flush=True)
+
+    def maybe_warn(s, now):
+        warn = should_warn(s, s.get("vm"), now)
+        if not warn or now < s.get("warn_retry", 0):
+            return
+        reason, deadline = warn
+        mins = max(1, (deadline - now + 59) // 60)
+        text = (
+            f"⏳ Hermes ~{mins} dakika içinde kapanacak."
+            if reason == "close"
+            else f"⏰ Oturumun bitmesine ~{mins} dakika kaldı."
+        )
+        try:
+            r = requests.post(
+                bot_api("sendMessage"),
+                json={"chat_id": int(owner), "text": text, "reply_markup": warn_markup()},
+                timeout=5,
+            )
+            if r.ok and r.json().get("ok"):
+                s["warned_until"] = deadline
+                s.pop("warn_retry", None)
+                ref.set(s)
+            else:
+                s["warn_retry"] = now + 60
+                ref.set(s)
+        except Exception:
+            s["warn_retry"] = now + 60
+            ref.set(s)
+
     def power(s, now, info=None):
         if info is None:
             info=refresh(s)
@@ -113,6 +221,8 @@ else:
             if s["vm"]=="STOPPING" and s.get("sleep"):
                 s["notify"]=True
                 ref.set(s)
+            else:
+                maybe_warn(s, now)
             return
         stamp=info.get("lastStartTimestamp" if op=="stop" else "lastStopTimestamp")
         key=str(uuid5(NAMESPACE_URL,endpoint+op+str(stamp)))
@@ -126,8 +236,17 @@ else:
             s.update(vm="STARTING",retry=now+60,last=now,started=now,beat=0,busy=False)
         ref.set(s)
 
-    def reply(text):
-        return jsonify(method="sendMessage",chat_id=int(owner),text=text)
+    def reply(text, markup=None):
+        body = {"method": "sendMessage", "chat_id": int(owner), "text": text}
+        if markup is not None:
+            body["reply_markup"] = markup
+        return jsonify(body)
+
+    def answer_cb(cb_id, text=""):
+        body = {"method": "answerCallbackQuery", "callback_query_id": cb_id}
+        if text:
+            body["text"] = text
+        return jsonify(body)
 
     def next_queued():
         return next(jobs.order_by("order").limit(1).stream(), None)
@@ -166,13 +285,72 @@ else:
                     refresh(s)
                 except Exception:
                     return reply("Could not verify Google Cloud status. Please try again later.")
-                sec=int(s.get("used",0))
-                mode="Locked" if s.get("locked") else "Unlocked"
-                rem=int(s.get("stay_until",0))-s["checked"]
-                stay=""
-                if rem>0:
-                    stay=f" · Stay {rem//3600}h{rem%3600//60:02}m" if rem>=3600 else f" · Stay {max(1,rem//60)}m"
-                return reply(f"VM {s['vm']} · {mode}{stay} · Monthly estimate {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150h · Pending {s.get('pending',0)}")
+                return reply(status_text(s), panel_markup(s))
+            if cmd.startswith("cb:"):
+                cb = data["callback_query"]
+                cb_id = cb["id"]
+                msg_id = cb.get("message", {}).get("message_id")
+                if cmd == "cb:status":
+                    try:
+                        refresh(s)
+                    except Exception:
+                        return answer_cb(cb_id, "Google Cloud durumu alınamadı.")
+                    edit_panel(msg_id, status_text(s), panel_markup(s))
+                    return answer_cb(cb_id, "Güncellendi")
+                job = jobs.document(str(data["update_id"]))
+                if job.get().exists:
+                    return answer_cb(cb_id)
+                action = cmd[3:]
+                if action in ("ext30", "ext60"):
+                    if s.get("locked"):
+                        job.create({"at": now, "expires": datetime.fromtimestamp(now + 604800, timezone.utc)})
+                        return answer_cb(cb_id, "Kilitli. Önce kilidi açın.")
+                    if s.get("used", 0) >= LIMIT and s.get("month") == datetime.now(timezone.utc).strftime("%Y-%m"):
+                        return answer_cb(cb_id, "Aylık 150 saat sınırına ulaşıldı.")
+                    delta = 1800 if action == "ext30" else 3600
+                    extend_session(s, now, delta)
+                    batch = db.batch()
+                    batch.create(job, {"at": now, "expires": datetime.fromtimestamp(now + 604800, timezone.utc)})
+                    batch.set(ref, s)
+                    batch.commit()
+                    if s.get("vm") != "RUNNING":
+                        try:
+                            power(s, now)
+                        except Exception:
+                            return answer_cb(cb_id, "Uzatıldı, VM durumu kontrol edilemedi.")
+                    else:
+                        s["checked"] = now
+                    label = "+30 dk" if action == "ext30" else "+1 saat"
+                    edit_panel(msg_id, f"✅ Oturum {label} uzatıldı.\n{status_text(s)}", panel_markup(s))
+                    return answer_cb(cb_id, f"Oturum {label} uzatıldı")
+                if action in ("sleep", "lock"):
+                    if s.get("pending"):
+                        if next_queued() is not None:
+                            return answer_cb(cb_id, "Bekleyen iş var, uygulanmadı.")
+                        s["pending"] = 0
+                    if action == "lock":
+                        s["locked"] = True
+                    clear_mobile(s)
+                    s.pop("stay_until", None)
+                    s.update(sleep=True, wake=False)
+                elif action == "wake":
+                    if s.get("used", 0) >= LIMIT and s.get("month") == datetime.now(timezone.utc).strftime("%Y-%m"):
+                        return answer_cb(cb_id, "Aylık 150 saat sınırına ulaşıldı.")
+                    s["locked"] = False
+                    s.pop("close_at", None)
+                    s.pop("warned_until", None)
+                    s.update(last=now, wake=True, sleep=False)
+                batch = db.batch()
+                batch.create(job, {"at": now, "expires": datetime.fromtimestamp(now + 604800, timezone.utc)})
+                batch.set(ref, s)
+                batch.commit()
+                try:
+                    power(s, now)
+                except Exception:
+                    return answer_cb(cb_id, "Kaydedildi, GCP işlemi doğrulanamadı.")
+                toast = {"sleep": "Kapanış başlatıldı", "lock": "Kilitlendi ve kapatılıyor", "wake": "Başlatılıyor"}.get(action, "Tamam")
+                edit_panel(msg_id, status_text(s), panel_markup(s))
+                return answer_cb(cb_id, toast)
             job=jobs.document(str(data["update_id"]))
             if job.get().exists:
                 return jsonify({})
@@ -276,6 +454,7 @@ else:
             if decide(s,"RUNNING",now) == "stop":
                 power(s,now)
                 return jsonify({})
+            maybe_warn(s, now)
             if s["wake"] and first is not None:
                 return jsonify(first.to_dict()["payload"])
             return jsonify({})

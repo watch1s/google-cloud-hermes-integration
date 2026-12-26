@@ -6,7 +6,7 @@
 
 | Komut | Türkçe karşılık | İşlev |
 |---|---|---|
-| `/status` | `/durum` | VM durumunu, kilidi, tahmini aylık süreyi ve bekleyen teslimat sayısını gösterir. VM’yi uyandırmaz. |
+| `/status` / `/panel` | `/durum` | VM durumunu, kilidi, kalan oturum süresini, tahmini aylık süreyi, bekleyen teslimat sayısını ve tek tıkla yönetim butonlarını (`+30 Dk`, `+1 Saat`, `Hemen Kapat`, `Kilitle`, `Yenile`) gösterir. VM’yi uyandırmaz. |
 | `/sleep` | `/uyut` | Güvenli kapanış ister. Sonraki mesaj veya mobil açılış tekrar uyandırabilir. |
 | `/lock` | `/kilitle` | Kapanış ister, yeni otomatik açılışları engeller. Google Cloud üzerinden yetkili elle başlatmayı engellemez. |
 | `/wake` | `/uyandir` | Kilidi kaldırır ve başlatma ister. |
@@ -17,7 +17,7 @@ Bekleyen teslimat varsa uyku ve kilit isteği reddedilir; süresi dolan Firestor
 
 ## Maliyet ve veri
 
-Tahmini 150 saatlik sayaç UTC ayına göre yenilenir; 60 saniyelik çıkış sayacı (`CLOSE_DELAY`), 2 saatlik mobil taban (`MOBILE_LIMIT`) + 30 dakikalık aktif kayan pencere (`ACTIVE_EXTEND`), 4 saatlik `/stay` (`STAY_LIMIT`) ve 6 dakikalık Telegram boşta kalma süresi (`IDLE`) bu aylık kotayı korumak için ayarlanmıştır ve gerektiğinde [cloud/policy.py](../../cloud/policy.py) üzerinden değiştirilebilir. Araç RUNNING gözlemlerini toplar. Bu, sağlayıcının fatura ölçümü değildir. VM durduğunda disk, ağ, imaj saklama ve yardımcı hizmetlerin maliyetlerini ayrıca izle. Bütçe uyarısı otomatik kesinti sağlamaz. Uzun işler için VM’nin kendi `maxRunDuration` süre sınırını (ör. 6 saat) kontrol et.
+Tahmini 150 saatlik sayaç UTC ayına göre yenilenir; 15 dakikalık çıkış sayacı (`CLOSE_DELAY`) + 10. dakikada butonlu Telegram uyarısı (`WARN_BEFORE = 5 dk`), 2 saatlik mobil taban (`MOBILE_LIMIT`) + 30 dakikalık aktif kayan pencere (`ACTIVE_EXTEND`), 4 saatlik `/stay` (`STAY_LIMIT`, butonlarla en fazla `MAX_EXTEND = 6 saat`) ve 6 dakikalık Telegram boşta kalma süresi (`IDLE`) bu aylık kotayı korumak için ayarlanmıştır ve gerektiğinde [cloud/policy.py](../../cloud/policy.py) üzerinden değiştirilebilir. Araç RUNNING gözlemlerini toplar. Bu, sağlayıcının fatura ölçümü değildir. VM durduğunda disk, ağ, imaj saklama ve yardımcı hizmetlerin maliyetlerini ayrıca izle. Bütçe uyarısı otomatik kesinti sağlamaz. Uzun işler için VM’nin kendi `maxRunDuration` süre sınırını (ör. 6 saat) kontrol et.
 
 Telegram güncellemeleri teslim edilene kadar Firestore’da içerik barındırabilir. Teslim onaylandığında mesaj içeriği kaldırılır. VM’deki SQLite kaydı yinelenen teslimatları azaltır. Gateway kabulü nihai model yanıtı değildir. Mobil anahtarı yenilerken telefonlar ve relay özeti birlikte güncellenmeli.
 

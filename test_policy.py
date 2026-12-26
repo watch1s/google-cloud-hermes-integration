@@ -39,6 +39,7 @@ class Policy(unittest.TestCase):
             ("/sleep", "/sleep"),
             ("/lock", "/lock"),
             ("/stay", "/stay"),
+            ("/panel", "/status"),
             ("/durum", "/status"),
             ("/uyandir", "/wake"),
             ("/uyut", "/sleep"),
@@ -109,17 +110,18 @@ class Policy(unittest.TestCase):
 
     def test_phone_close(self):
         from cloud.policy import mobile_event, CLOSE_DELAY
-        self.assertEqual(CLOSE_DELAY, 60)
+        self.assertEqual(CLOSE_DELAY, 900)
         s=dict(vm="RUNNING",last=0,beat=800)
         self.assertEqual(mobile_event(s,790,"open")[1],200)
         self.assertIsNone(decide(s,"RUNNING",800))
         self.assertEqual(mobile_event(s,800,"close"),("scheduled",202))
         for event in ["close","present"]:
             self.assertEqual(mobile_event(s,840,event),("ignored",200))
-        self.assertIsNone(decide(s,"RUNNING",859))
-        self.assertEqual(decide(s,"RUNNING",860),"stop")
-        for prop in [dict(busy=True),dict(pending=1),dict(beat=600)]:
-            self.assertIsNone(decide({**s,**prop},"RUNNING",860))
+        s["beat"]=1690
+        self.assertIsNone(decide(s,"RUNNING",1699))
+        self.assertEqual(decide(s,"RUNNING",1700),"stop")
+        for prop in [dict(busy=True),dict(pending=1),dict(beat=1400)]:
+            self.assertIsNone(decide({**s,**prop},"RUNNING",1700))
 
     def test_reopen_and_fallback(self):
         from cloud.policy import mobile_event, MOBILE_LIMIT
@@ -210,6 +212,67 @@ class Policy(unittest.TestCase):
         s["wake"] = False
         observe(s, {"status": "TERMINATED"}, 210)
         self.assertNotIn("stay_until", s)
+
+    def test_callback_commands_and_passthrough(self):
+        cb_base = {
+            "update_id": 99,
+            "callback_query": {
+                "id": "cb1",
+                "from": {"id": 5, "is_bot": False},
+                "message": {"message_id": 10, "chat": {"type": "private", "id": 5}},
+                "data": "",
+            },
+        }
+        for raw, expected in [
+            ("ctrl:ext30", "cb:ext30"),
+            ("ctrl:ext60", "cb:ext60"),
+            ("ctrl:sleep", "cb:sleep"),
+            ("ctrl:lock", "cb:lock"),
+            ("ctrl:wake", "cb:wake"),
+            ("ctrl:status", "cb:status"),
+            ("hermes:other_button", "task"),
+        ]:
+            cb_base["callback_query"]["data"] = raw
+            self.assertEqual(command(cb_base), expected)
+
+    def test_should_warn_at_10m_for_close_and_5m_before_session_end(self):
+        from cloud.policy import should_warn, WARN_BEFORE, CLOSE_DELAY
+        self.assertEqual(WARN_BEFORE, 300)
+        self.assertEqual(CLOSE_DELAY, 900)
+        # Close at t=1000 -> close_at=1900; 10m later (t=1600) has 5m left -> warn!
+        s = {"vm": "RUNNING", "close_at": 1900, "beat": 1590, "busy": False}
+        self.assertIsNone(should_warn(s, "RUNNING", 1599))
+        self.assertEqual(should_warn(s, "RUNNING", 1600), ("close", 1900))
+        # No duplicate warning once warned_until matches deadline.
+        self.assertIsNone(should_warn({**s, "warned_until": 1900}, "RUNNING", 1650))
+        # Suppressed when busy, pending, sleep, locked, stale beat, or not RUNNING.
+        for extra in [{"busy": True}, {"pending": 1}, {"sleep": True}, {"locked": True}, {"beat": 1000}]:
+            self.assertIsNone(should_warn({**s, **extra}, "RUNNING", 1600))
+        self.assertIsNone(should_warn(s, "TERMINATED", 1600))
+        # 2h mobile session warns 5m before expiry.
+        s_mob = {"vm": "RUNNING", "foreground_until": 8200, "beat": 7895, "busy": False}
+        self.assertIsNone(should_warn(s_mob, "RUNNING", 7899))
+        self.assertEqual(should_warn(s_mob, "RUNNING", 7900), ("mobile", 8200))
+        # Stay session warns 5m before expiry.
+        s_stay = {"vm": "RUNNING", "stay_until": 5000, "beat": 4700, "busy": False}
+        self.assertEqual(should_warn(s_stay, "RUNNING", 4700), ("stay", 5000))
+
+    def test_extend_session_cancels_close_and_caps_at_max_extend(self):
+        from cloud.policy import extend_session, MAX_EXTEND
+        self.assertEqual(MAX_EXTEND, 6 * 3600)
+        # Extending while close_at is active cancels close_at and starts stay_until from now.
+        s = {"vm": "RUNNING", "close_at": 1900, "warned_until": 1900, "sleep": False}
+        until = extend_session(s, 1600, 3600)
+        self.assertEqual(until, 5200)
+        self.assertEqual(s["stay_until"], 5200)
+        self.assertNotIn("close_at", s)
+        self.assertNotIn("warned_until", s)
+        # Second click adds on top of existing stay_until.
+        until2 = extend_session(s, 1610, 1800)
+        self.assertEqual(until2, 7000)
+        # Never exceeds now + MAX_EXTEND (6h).
+        capped = extend_session(s, 1610, 10 * 3600)
+        self.assertEqual(capped, 1610 + MAX_EXTEND)
 
     def test_valid_webhook_secret_and_update_split(self):
         from cloud.policy import valid_webhook_secret, valid_update

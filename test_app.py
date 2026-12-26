@@ -604,6 +604,141 @@ class AppTests(unittest.TestCase):
         with patch.object(mod_m.time, "time", return_value=1000):
             res_m = mod_m.app.routes["/enqueue"]()
         self.assertIn("Stay 45m", res_m["text"])
+        self.assertIn("inline_keyboard", res_m["reply_markup"])
+
+    def test_control_pull_sends_warning_once_at_10m_with_buttons(self):
+        sent = []
+
+        def fake_post(url, json=None, timeout=5, headers=None):
+            sent.append((url, json))
+            return _FakeHttpResponse(200, {"ok": True}, b'{"ok":true}')
+
+        store = {
+            "system/state": {
+                "vm": "RUNNING",
+                "close_at": 1900,
+                "last": 1000,
+                "beat": 1595,
+                "busy": False,
+                "checked": 1595,
+                "month": "1970-01",
+                "used": 0,
+            }
+        }
+        mod, req, _, _ = _load_app(
+            {"MODE": "control", "PROJECT": "p1", "OWNER": "5", "BOT_TOKEN": "tok"},
+            store=store,
+            requests_post=fake_post,
+        )
+        req.set({"busy": False})
+        # At t=1600 (10m after close, 5m remaining) -> sends warning once with inline keyboard.
+        with patch.object(mod.time, "time", return_value=1600):
+            mod.app.routes["/pull"]()
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0][0].endswith("/sendMessage"))
+        self.assertIn("5 dakika", sent[0][1]["text"])
+        self.assertIn("inline_keyboard", sent[0][1]["reply_markup"])
+        self.assertEqual(store["system/state"]["warned_until"], 1900)
+        # Next /pull at t=1606 -> no duplicate warning!
+        with patch.object(mod.time, "time", return_value=1606):
+            mod.app.routes["/pull"]()
+        self.assertEqual(len(sent), 1)
+
+    def test_control_callback_extend60_cancels_close_and_edits_message(self):
+        tg_calls = []
+
+        def fake_post(url, json=None, timeout=5, headers=None):
+            tg_calls.append((url, json))
+            return _FakeHttpResponse(200, {"ok": True}, b'{"ok":true}')
+
+        store = {
+            "system/state": {
+                "vm": "RUNNING",
+                "close_at": 1900,
+                "warned_until": 1900,
+                "beat": 1600,
+                "checked": 1600,
+                "month": "1970-01",
+                "used": 0,
+            }
+        }
+        session = _FakeAuthSession(
+            get_responses=[_FakeHttpResponse(200, {"status": "RUNNING", "lastStartTimestamp": "1970-01-01T00:00:00+00:00"})]
+        )
+        mod, req, _, _ = _load_app(
+            {"MODE": "control", "PROJECT": "p1", "OWNER": "5", "BOT_TOKEN": "tok"},
+            store=store,
+            auth_session=session,
+            requests_post=fake_post,
+        )
+        req.set(
+            {
+                "update_id": 30,
+                "callback_query": {
+                    "id": "cb-ext60",
+                    "from": {"id": 5, "is_bot": False},
+                    "message": {"message_id": 77, "chat": {"type": "private", "id": 5}},
+                    "data": "ctrl:ext60",
+                },
+            }
+        )
+        with patch.object(mod.time, "time", return_value=1600):
+            resp = mod.app.routes["/enqueue"]()
+        self.assertEqual(resp["method"], "answerCallbackQuery")
+        self.assertEqual(resp["callback_query_id"], "cb-ext60")
+        self.assertNotIn("close_at", store["system/state"])
+        self.assertEqual(store["system/state"]["stay_until"], 5200)
+        self.assertEqual(len(tg_calls), 1)
+        self.assertTrue(tg_calls[0][0].endswith("/editMessageText"))
+        self.assertEqual(tg_calls[0][1]["message_id"], 77)
+        self.assertIn("inline_keyboard", tg_calls[0][1]["reply_markup"])
+
+    def test_control_callback_sleep_stops_immediately(self):
+        tg_calls = []
+
+        def fake_post(url, json=None, timeout=5, headers=None):
+            tg_calls.append((url, json))
+            return _FakeHttpResponse(200, {"ok": True}, b'{"ok":true}')
+
+        store = {
+            "system/state": {
+                "vm": "RUNNING",
+                "close_at": 1900,
+                "beat": 1600,
+                "busy": False,
+                "checked": 1600,
+                "month": "1970-01",
+                "used": 0,
+            }
+        }
+        session = _FakeAuthSession(
+            get_responses=[_FakeHttpResponse(200, {"status": "RUNNING", "lastStartTimestamp": "1970-01-01T00:00:00+00:00"})],
+            post_responses=[_FakeHttpResponse(200, {})],
+        )
+        mod, req, _, _ = _load_app(
+            {"MODE": "control", "PROJECT": "p1", "OWNER": "5", "BOT_TOKEN": "tok"},
+            store=store,
+            auth_session=session,
+            requests_post=fake_post,
+        )
+        req.set(
+            {
+                "update_id": 31,
+                "callback_query": {
+                    "id": "cb-sleep",
+                    "from": {"id": 5, "is_bot": False},
+                    "message": {"message_id": 78, "chat": {"type": "private", "id": 5}},
+                    "data": "ctrl:sleep",
+                },
+            }
+        )
+        with patch.object(mod.time, "time", return_value=1600):
+            resp = mod.app.routes["/enqueue"]()
+        self.assertEqual(resp["method"], "answerCallbackQuery")
+        self.assertEqual(len(session.post_calls), 1)
+        self.assertTrue(session.post_calls[0][0].endswith("/stop"))
+        self.assertEqual(len(tg_calls), 1)
+        self.assertTrue(tg_calls[0][0].endswith("/editMessageText"))
 
 
 if __name__ == "__main__":

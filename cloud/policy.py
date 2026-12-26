@@ -6,12 +6,15 @@ LIMIT = 150 * 3600
 IDLE = 360
 MOBILE_LIMIT = 2 * 3600
 ACTIVE_EXTEND = 30 * 60
-CLOSE_DELAY = 60
+CLOSE_DELAY = 15 * 60
+WARN_BEFORE = 5 * 60
 STAY_LIMIT = 4 * 3600
+MAX_EXTEND = 6 * 3600
 BEAT_FRESH = 100
 STALE_FORCE_STOP = 600
 COMMANDS = {
     "/status": "/status",
+    "/panel": "/status",
     "/wake": "/wake",
     "/sleep": "/sleep",
     "/lock": "/lock",
@@ -21,6 +24,14 @@ COMMANDS = {
     "/uyut": "/sleep",
     "/kilitle": "/lock",
     "/tut": "/stay",
+}
+CALLBACKS = {
+    "ctrl:ext30": "cb:ext30",
+    "ctrl:ext60": "cb:ext60",
+    "ctrl:sleep": "cb:sleep",
+    "ctrl:lock": "cb:lock",
+    "ctrl:wake": "cb:wake",
+    "ctrl:status": "cb:status",
 }
 
 
@@ -53,10 +64,58 @@ def validate(data, supplied, expected, owner):
 
 
 def command(data):
+    callback = data.get("callback_query")
+    if isinstance(callback, dict):
+        cb_data = callback.get("data", "")
+        if cb_data in CALLBACKS:
+            return CALLBACKS[cb_data]
+        return "task"
     text = data.get("message", {}).get("text", "")
     if re.fullmatch(r"/start [0-9a-f]{24}", text):
         return "pair"
     return COMMANDS.get(text, "task")
+
+
+def active_deadline(state):
+    if state.get("stay_until", 0) > 0:
+        return "stay", state["stay_until"]
+    if state.get("close_at", 0) > 0:
+        return "close", state["close_at"]
+    if state.get("foreground_until", 0) > 0:
+        return "mobile", state["foreground_until"]
+    return None
+
+
+def should_warn(state, vm, now):
+    if vm != "RUNNING":
+        return None
+    if state.get("sleep") or state.get("locked") or state.get("pending") or state.get("busy"):
+        return None
+    beat = state.get("beat", 0)
+    if beat <= 0 or now - beat > BEAT_FRESH:
+        return None
+    active = active_deadline(state)
+    if not active:
+        return None
+    reason, deadline = active
+    rem = deadline - now
+    if 0 < rem <= WARN_BEFORE and state.get("warned_until") != deadline:
+        return reason, deadline
+    return None
+
+
+def extend_session(state, now, seconds):
+    if state.get("close_at"):
+        base = now
+    else:
+        base = max(now, state.get("stay_until", 0), state.get("foreground_until", 0))
+    new_until = min(now + MAX_EXTEND, base + seconds)
+    clear_mobile(state)
+    state["stay_until"] = new_until
+    state.pop("warned_until", None)
+    state.pop("warn_retry", None)
+    state.update(last=now, wake=True, sleep=False)
+    return new_until
 
 
 def decide(state, vm, now):
@@ -131,6 +190,8 @@ def valid_phone_key(value, digest):
 def clear_mobile(s):
     s.pop("close_at", None)
     s.pop("foreground_until", None)
+    s.pop("warned_until", None)
+    s.pop("warn_retry", None)
 
 
 def mobile_event(s, now, event):

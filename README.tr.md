@@ -2,7 +2,7 @@
 
 [English](README.md) · **Türkçe** · [Kurulum](docs/tr/kurulum.md) · [Telefon](docs/tr/telefon.md) · [İşletim](docs/tr/isletim.md) · [Deneyimler](docs/tr/deneyimler.md)
 
-**Telefonda Hermes’i açınca 4 GB’lık makine uyanıyor. Ana ekrana dönünce 60 saniyelik kapanış sayacı başlıyor.** Ajan hâlâ çalışıyorsa iş bitene kadar beklenir ve sayaç iş bitiminden itibaren yenilenir. Telegram da aynı makineye görev gönderebiliyor veya `/stay` (`/tut`) ile 4 saat uyanık tutabiliyor.
+**Telefonda Hermes’i açınca 4 GB’lık makine uyanıyor. Uygulamadan çıkınca 15 dakikalık sayaç başlıyor: 10 dakika içinde geri dönmezsen Telegram’dan `+30 Dk` / `+1 Saat` / `Hemen Kapat` butonlu bildirim geliyor.** Ajan hâlâ çalışıyorsa iş bitene kadar beklenir. Telegram’da `/status` veya `/panel` yazarak oturumu istediğin an tek dokunuşla yönetebilirsin.
 
 Bu depo, Hermes Agent’ı Google Cloud üzerinde talep üzerine çalıştıran sistemin kaynak kodunu, işletim rehberini ve gerçek test notlarını bir araya getiriyor. Sistem, Google AI Pro aboneliğine dahil olan aylık 10 ABD doları Google Cloud kredisiyle kuruldu; amaç sunucuyu gün boyu açık bırakmadan telefondan asistana ulaşmak.
 
@@ -37,13 +37,13 @@ MacroDroid yalnızca açılışı ve çıkışı bildirir. Mobil sohbet özel Ta
 | Olay | Sonuç |
 |---|---|
 | Hermes ön plana gelir | Açılış istenir. Mobil oturum süresi 2 saat (`MOBILE_LIMIT`) olur; ajan çalıştıkça 30 dakikalık kayan pencereyle (`ACTIVE_EXTEND`) uzar. |
-| Ana ekrana dönülür | İlk geçerli çıkıştan 60 saniye (`CLOSE_DELAY`) sonra güvenli kapanış kontrol edilir; ajan çalışıyorsa süre iş bitiminden itibaren yenilenir. |
-| Süre dolmadan geri dönülür | Bekleyen kapanış iptal edilir. |
-| Çıkış kaybolur | Son açılıştan 2 saat (veya son aktif işten 30 dakika) sonra ilk güvenli fırsatta kapanır. |
-| Yalnız Telegram kullanılır | İş bittikten sonra 6 dakika boşta kalınca kapanış değerlendirilir; `/stay` (`/tut`) ile 4 saat uyanık tutulabilir. |
+| Ana ekrana dönülür | İlk geçerli çıkıştan 15 dakika (`CLOSE_DELAY`) sonra güvenli kapanış kontrol edilir; 10. dakikada (5 dk kala) Telegram’dan uzatma/kapatma butonlu bildirim gelir. |
+| 10 dk dolmadan geri dönülür | Bekleyen kapanış bildirim atmadan sessizce iptal edilir. |
+| Çıkış kaybolur | Son açılıştan 2 saat (veya son aktif işten 30 dakika) sonra kapanır; bitime 5 dk kala Telegram uyarısı gelir. |
+| Yalnız Telegram kullanılır | İş bittikten sonra 6 dakika boşta kalınca kapanış değerlendirilir; `/panel` veya `/stay` (`/tut`) ile tek tıkla uzatılabilir. |
 | Ajan meşgul, kuyruk dolu veya durum bilgisi eski | Normal kapanış ertelenir (işçi 10 dk boyunca tamamen sessiz kalırsa fail-safe devreye girer). |
 
-> **Sınırlar nasıl ayarlandı?** 60 saniyelik çıkış sayacı (`CLOSE_DELAY`), 2 saatlik mobil taban (`MOBILE_LIMIT`) + 30 dakikalık aktif kayan pencere (`ACTIVE_EXTEND`), 4 saatlik `/stay` (`STAY_LIMIT`) ve 6 dakikalık Telegram boşta kalma süresi (`IDLE`), aylık 10 dolarlık krediyi korumak için konulan **150 saatlik aylık çalışma sınırına** göre dengelendi. İhtiyacına göre tüm sabitleri [cloud/policy.py](cloud/policy.py) içinden değiştirebilirsin.
+> **Sınırlar nasıl ayarlandı?** 15 dakikalık çıkış sayacı (`CLOSE_DELAY`) + 10. dakikada etkileşimli uyarı (`WARN_BEFORE = 5 dk`), 2 saatlik mobil taban (`MOBILE_LIMIT`) + 30 dakikalık aktif kayan pencere (`ACTIVE_EXTEND`), 4 saatlik `/stay` (`STAY_LIMIT`, butonlarla en fazla 6 saate uzatılabilir) ve 6 dakikalık Telegram boşta kalma süresi (`IDLE`), aylık 10 dolarlık krediyi korumak için konulan **150 saatlik aylık çalışma sınırına** göre dengelendi. İhtiyacına göre tüm sabitleri [cloud/policy.py](cloud/policy.py) içinden değiştirebilirsin.
 
 ## Nereden başlamalı?
 

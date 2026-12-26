@@ -6,7 +6,7 @@
 
 | Command | Turkish alias | Action |
 |---|---|---|
-| `/status` | `/durum` | Shows VM state, lock state, estimated monthly runtime, and pending delivery count. Does not wake the VM. |
+| `/status` / `/panel` | `/durum` | Shows VM state, lock state, active session countdown, estimated monthly runtime, pending count, and interactive inline buttons (`+30m`, `+1h`, `Stop now`, `Lock`, `Refresh`). Does not wake the VM. |
 | `/sleep` | `/uyut` | Requests a safe shutdown. A later message or mobile app open can wake the VM again. |
 | `/lock` | `/kilitle` | Requests shutdown and blocks automatic wake requests. Does not prevent authorized manual starts in Google Cloud. |
 | `/wake` | `/uyandir` | Clears the lock and requests a VM start. |
@@ -17,7 +17,7 @@ Sleep and lock requests are rejected while pending deliveries remain in the queu
 
 ## Budget, limits, and data handling
 
-The estimated 150-hour monthly counter resets on the UTC calendar month. Shutdown guardrails—the 60-second exit timer (`CLOSE_DELAY`), the 2-hour mobile ceiling (`MOBILE_LIMIT`) with a 30-minute active sliding extension (`ACTIVE_EXTEND`), the 4-hour `/stay` hold (`STAY_LIMIT`), and the 6-minute Telegram idle timeout (`IDLE`)—keep usage within that 150-hour allowance and can be adjusted in [cloud/policy.py](../cloud/policy.py). The controller only sums observed `RUNNING` intervals; it is not Google Cloud's official billing meter. Track persistent disk, networking, container image storage, and supporting services separately, and note that GCP budget alerts do not automatically stop resources. Review any VM-level `maxRunDuration` limit (e.g., 6 hours) before running long tasks.
+The estimated 150-hour monthly counter resets on the UTC calendar month. Shutdown guardrails—the 15-minute exit timer (`CLOSE_DELAY`) with a 10-minute Telegram warning (`WARN_BEFORE = 5m`), the 2-hour mobile ceiling (`MOBILE_LIMIT`) with a 30-minute active sliding extension (`ACTIVE_EXTEND`), the 4-hour `/stay` hold (`STAY_LIMIT`, button-extendable up to `MAX_EXTEND = 6h`), and the 6-minute Telegram idle timeout (`IDLE`)—keep usage within that 150-hour allowance and can be adjusted in [cloud/policy.py](../cloud/policy.py). The controller only sums observed `RUNNING` intervals; it is not Google Cloud's official billing meter. Track persistent disk, networking, container image storage, and supporting services separately, and note that GCP budget alerts do not automatically stop resources. Review any VM-level `maxRunDuration` limit (e.g., 6 hours) before running long tasks.
 
 Telegram updates can hold message payloads in Firestore until delivery is acknowledged, after which the payload is deleted. The VM's local SQLite table prevents duplicate deliveries. Gateway acceptance does not guarantee a final model reply. When rotating the mobile key, update both the phone macros and the relay's SHA-256 digest together.
 
