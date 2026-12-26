@@ -10,13 +10,14 @@
 | `/sleep` | `/uyut` | Güvenli kapanış ister. Sonraki mesaj veya mobil açılış tekrar uyandırabilir. |
 | `/lock` | `/kilitle` | Kapanış ister, yeni otomatik açılışları engeller. Google Cloud üzerinden yetkili elle başlatmayı engellemez. |
 | `/wake` | `/uyandir` | Kilidi kaldırır ve başlatma ister. |
+| `/stay` | `/tut` | VM'yi 4 saat boyunca uyanık tutar (boşta/çıkış kapanmasını durdurur; `/sleep`, `/lock`, aylık sınır ve ölü-işçi sigortası önceliklidir). |
 | `/sethome` | — | Hermes tarafında zamanlanmış çıktıların varsayılan sohbetini seçer. |
 
-Bekleyen teslimat varsa uyku ve kilit isteği reddedilir. Teslimat tamamlandığında yeniden dene. İşçi yaklaşık 6 saniyede bir durum bildirir. Son sinyal 100 saniyeden eskiyse kapanış ertelenir. ACTIVE işlerin korunması gateway_state.json bilgisinin güncel olmasına bağlıdır. İşletim sistemi veya VM düzeyindeki zorunlu kesintiler bu korumayı aşabilir.
+Bekleyen teslimat varsa uyku ve kilit isteği reddedilir; süresi dolan Firestore kayıtları yüzünden sayaç gerçekte boş kuyrukta takılı kalmışsa otomatik sıfırlanır. İşçi yaklaşık 6 saniyede bir durum bildirir. Son sinyal 100 saniyeden eskiyse kısa kesintilerde kapanış ertelenir; ancak açılıştan veya son sinyalden itibaren 10 dakika (`STALE_FORCE_STOP = 600`, [cloud/policy.py](../../cloud/policy.py)) boyunca hiç kalp atışı gelmezse çöken işçi yüzünden VM'nin sonsuza kadar açık kalmaması için kapanışa izin verilir. Etkin işlerin korunması `gateway_state.json` bilgisinin güncel olmasına bağlıdır. İşletim sistemi veya VM düzeyindeki zorunlu kesintiler bu korumayı aşabilir.
 
 ## Maliyet ve veri
 
-Tahmini 150 saatlik sayaç UTC ayına göre yenilenir; 60 saniyelik çıkış sayacı, 30 dakikalık mobil üst sınır ve 6 dakikalık Telegram boşta kalma süresi bu aylık kotayı korumak için konulan kısıtlamalardır ve gerektiğinde [cloud/policy.py](../../cloud/policy.py) üzerinden değiştirilebilir. Araç RUNNING gözlemlerini toplar. Bu, sağlayıcının fatura ölçümü değildir. VM durduğunda disk, ağ, imaj saklama ve yardımcı hizmetlerin maliyetlerini ayrıca izle. Bütçe uyarısı otomatik kesinti sağlamaz. Deneme kurulumunda açılış başına bir saatlik zorunlu durdurma ayarı kullanıldı. Uzun işler için VM’nin kendi süre politikasını kontrol et.
+Tahmini 150 saatlik sayaç UTC ayına göre yenilenir; 10 dakikalık çıkış sayacı (`CLOSE_DELAY`), 2 saatlik mobil taban (`MOBILE_LIMIT`) + 30 dakikalık aktif kayan pencere (`ACTIVE_EXTEND`), 4 saatlik `/stay` (`STAY_LIMIT`) ve 6 dakikalık Telegram boşta kalma süresi (`IDLE`) bu aylık kotayı korumak için ayarlanmıştır ve gerektiğinde [cloud/policy.py](../../cloud/policy.py) üzerinden değiştirilebilir. Araç RUNNING gözlemlerini toplar. Bu, sağlayıcının fatura ölçümü değildir. VM durduğunda disk, ağ, imaj saklama ve yardımcı hizmetlerin maliyetlerini ayrıca izle. Bütçe uyarısı otomatik kesinti sağlamaz. Uzun işler için VM’nin kendi `maxRunDuration` süre sınırını (ör. 6 saat) kontrol et.
 
 Telegram güncellemeleri teslim edilene kadar Firestore’da içerik barındırabilir. Teslim onaylandığında mesaj içeriği kaldırılır. VM’deki SQLite kaydı yinelenen teslimatları azaltır. Gateway kabulü nihai model yanıtı değildir. Mobil anahtarı yenilerken telefonlar ve relay özeti birlikte güncellenmeli.
 

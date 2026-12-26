@@ -6,9 +6,9 @@ Bu rehber çalışan sistemin bileşenlerini yeniden kurmak içindir. Boş proje
 
 ## 1. Google Cloud sınırları
 
-- Ayrı bir proje, izole VPC, 4 GB Linux VM ve kalıcı disk hazırla. Kaynak kod [cloud/app.py](../../cloud/app.py) içinde VM adını `hermes-agent`, bölgeyi `us-central1-a` olarak sabitler. Farklı seçimlerde derlemeden önce burayı da değiştir.
+- Ayrı bir proje, izole VPC, 4 GB Linux VM ve kalıcı disk hazırla. [cloud/app.py](../../cloud/app.py) varsayılan olarak `hermes-agent` makinesini ve `us-central1-a` bölgesini kullanır; farklı seçimler için `INSTANCE` ve `ZONE` ortam değişkenlerini tanımlayabilirsin.
 - Genel internetten VM’ye giriş açma. Yönetim için yalnız IAP kaynak aralığından (35.235.240.0/20) hedef VM’ye TCP 22 izni tanımla. SSH yetkisini kullanıcıyla sınırla. DNS ve dışarı HTTPS erişimini sağla.
-- Compute Engine, Cloud Run, Firestore, Scheduler, Secret Manager, Cloud Build ve Artifact Registry hizmetlerini hazırla. Firestore varsayılan veritabanını Native modda oluştur. Denetleyici `system/state` belgesini ve `updates` koleksiyonunu kullanır. İşlenen güncellemeler için `expires` alanına TTL tanımla. Uzun süre teslim edilemeyen kayıtların silinmesiyle kuyruk sayacının tutarsız kalabileceğini izle.
+- Compute Engine, Cloud Run, Firestore, Scheduler, Secret Manager, Cloud Build ve Artifact Registry hizmetlerini hazırla. Firestore varsayılan veritabanını Native modda oluştur. Denetleyici `system/state` belgesini ve `updates` koleksiyonunu kullanır. İşlenen güncellemeler için `expires` alanına TTL tanımla; süresi dolan kayıtlar yüzünden `pending` sayacı kayarsa `/pull` ile `/sleep`/`/lock` kuyruk boşken sayacı otomatik sıfırlar.
 - Bot anahtarı, webhook sırrı ve mobil anahtar birbirinden bağımsız olmalı. Mobil anahtarı 32 rastgele baytın küçük harfli onaltılık gösterimi olarak üret. Secret Manager’a satır sonu olmadan kaydet. Relay için bu 64 karakterlik metnin SHA-256 özetini kullan.
 
 ## 2. Kim hangi kaynağa erişiyor?
@@ -33,7 +33,7 @@ gcloud builds submit cloud --project="$PROJECT" \
 
 | Hizmet | Yapılandırma |
 |---|---|
-| hermes-control | MODE=control, PROJECT, OWNER, BOT_TOKEN |
+| hermes-control | MODE=control, PROJECT, OWNER, BOT_TOKEN (isteğe bağlı: ZONE, INSTANCE) |
 | hermes-relay | MODE=relay, OWNER, CONTROL, WEBHOOK_SECRET, PHONE_SHA256 |
 
 OWNER sayısal Telegram kullanıcı kimliği, CONTROL özel denetleyicinin HTTPS kök adresidir. Sonunda eğik çizgi kullanma. BOT_TOKEN ve WEBHOOK_SECRET değerlerini Secret Manager üzerinden bağla. MODE için yalnız `relay` değeri dış giriş rolünü seçer.

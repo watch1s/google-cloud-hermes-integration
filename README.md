@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [Setup](docs/setup.md) · [Android](docs/android.md) · [Operations](docs/operations.md) · [Field notes](docs/field-notes.md)
 
-Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 60-second shutdown timer starts. If the agent is still working, the controller waits for it to finish. Telegram can wake the same machine while your phone is offline.
+Open Hermes on Android to start a stopped 4 GB Compute Engine VM. Leave the app and a 10-minute shutdown timer starts. If the agent is still working, the controller waits and resets the timer once work completes. Telegram can wake the same machine while your phone is offline, or hold it awake with `/stay`.
 
 This setup runs on the **$10 monthly Google Cloud credit included with a Google AI Pro subscription**. The goal is to pay for VM time only when the assistant is actually needed, instead of leaving an idle server running overnight.
 
@@ -42,17 +42,17 @@ flowchart LR
     M[Hermes Mobile] <-->|Tailscale HTTPS| V
 ```
 
-- **Built around a 150-hour monthly allowance:** Tight shutdown limits—the 60-second exit timer, the 30-minute mobile ceiling, and the 6-minute Telegram idle timeout—are intentional guardrails to stretch the $10 monthly credit and prevent forgotten idle VMs. You can adjust `LIMIT`, `IDLE`, `MOBILE_LIMIT`, and the 60-second exit delay in [cloud/policy.py](cloud/policy.py) for a different budget. Disk, networking and supporting services add costs outside this counter, and a full month’s bill has not been verified yet.
-- **Return within 60 seconds** to cancel a pending shutdown.
-- **Missed exit event?** The next safe idle check after 30 minutes from the last open can stop the VM, even if the app remains open. This fallback is covered by unit tests, though the full 30-minute wait was not run end-to-end on a live VM.
-- **Telegram only?** The normal idle timeout is six minutes. The phone macros are optional.
+- **Built around a 150-hour monthly allowance:** Guardrails—a 10-minute exit timer (`CLOSE_DELAY`), a 2-hour mobile ceiling (`MOBILE_LIMIT`) with a 30-minute active sliding extension (`ACTIVE_EXTEND`), a 4-hour `/stay` hold (`STAY_LIMIT`), a 6-minute Telegram idle timeout (`IDLE`), and a 10-minute dead-worker fail-safe (`STALE_FORCE_STOP`)—protect the $10 monthly credit without cutting off active sessions. Adjust them in [cloud/policy.py](cloud/policy.py) for a different budget. Disk, networking and supporting services add costs outside this counter, and a full month’s bill has not been verified yet.
+- **Return within 10 minutes** to cancel a pending shutdown.
+- **Missed exit event?** The next safe idle check after 2 hours from the last open (or 30 minutes after the last active work past that ceiling) stops the VM.
+- **Telegram only?** The normal idle timeout is six minutes, or send `/stay` (`/tut`) to hold the VM awake for 4 hours. The phone macros are optional.
 
 ## Try the shutdown policy locally
 
-Run from the repository root with Python 3.12. No cloud credentials, dependencies or VM required.
+Run from the repository root with Python 3.12+. No cloud credentials, dependencies or VM required.
 
 ```bash
-python3 -m unittest -v test_policy
+python3 -m unittest discover -v -p "test_*.py"
 ```
 
 Read the [decision rules](cloud/policy.py), [tests](test_policy.py), [Cloud Run routes](cloud/app.py), and [VM delivery worker](worker.py). Full guides cover [setup](docs/setup.md), [Android automation](docs/android.md), [operations and Telegram commands](docs/operations.md), and [field notes](docs/field-notes.md). This repository is a reference implementation for a single owner and does not provision a Google Cloud project automatically.

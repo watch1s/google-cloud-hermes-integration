@@ -8,7 +8,16 @@ from google.auth.transport.requests import AuthorizedSession, Request
 from google.oauth2 import id_token
 import google.auth
 import requests
-from policy import command, decide, validate, LIMIT, observe, heartbeat, valid_phone_key, mobile_event, clear_mobile
+try:
+    from cloud.policy import (
+        command, decide, validate, valid_webhook_secret, valid_update,
+        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event, clear_mobile,
+    )
+except ImportError:
+    from policy import (
+        command, decide, validate, valid_webhook_secret, valid_update,
+        LIMIT, STAY_LIMIT, observe, heartbeat, valid_phone_key, mobile_event, clear_mobile,
+    )
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 65536
@@ -19,12 +28,20 @@ if env["MODE"] == "relay":
     url = env["CONTROL"]
     cached = {}
 
-    def forward(path,body):
+    def get_token(force=False):
         with lock:
-            if cached.get("until", 0) < time.time():
+            if force or cached.get("until", 0) < time.time():
                 cached.update(token=id_token.fetch_id_token(Request(), url), until=time.time()+2700)
+            return cached["token"]
+
+    def forward(path,body):
+        token = get_token()
         resp = requests.post(url+path, json=body, timeout=20,
-                             headers={"Authorization":"Bearer "+cached["token"]})
+                             headers={"Authorization":"Bearer "+token})
+        if resp.status_code == 401:
+            token = get_token(force=True)
+            resp = requests.post(url+path, json=body, timeout=20,
+                                 headers={"Authorization":"Bearer "+token})
         return resp.content, resp.status_code, {"Content-Type":"application/json"}
 
     @app.post("/wake")
@@ -38,17 +55,21 @@ if env["MODE"] == "relay":
 
     @app.post("/telegram")
     def telegram():
-        body = request.get_json(silent=True)
-        if not validate(body, request.headers.get("X-Telegram-Bot-Api-Secret-Token",""),
-                        env["WEBHOOK_SECRET"], owner):
+        if not valid_webhook_secret(request.headers.get("X-Telegram-Bot-Api-Secret-Token",""),
+                                    env["WEBHOOK_SECRET"]):
             return "", 403
+        body = request.get_json(silent=True)
+        if not valid_update(body, owner):
+            return jsonify({}), 200
         return forward("/enqueue",body)
 else:
     from google.cloud import firestore
     db = firestore.Client()
     auth = AuthorizedSession(google.auth.default()[0])
-    endpoint = ("https://compute.googleapis.com/compute/v1/projects/"+env["PROJECT"]+
-                "/zones/us-central1-a/instances/hermes-agent")
+    zone = env.get("ZONE", "us-central1-a")
+    instance = env.get("INSTANCE", "hermes-agent")
+    endpoint = (f"https://compute.googleapis.com/compute/v1/projects/{env['PROJECT']}"
+                f"/zones/{zone}/instances/{instance}")
     ref = db.document("system/state")
     jobs = db.collection("updates")
 
@@ -79,8 +100,9 @@ else:
             except Exception:
                 print("Notification pending",flush=True)
 
-    def power(s, now):
-        info=refresh(s)
+    def power(s, now, info=None):
+        if info is None:
+            info=refresh(s)
         now=s["checked"]
         if s["vm"]=="TERMINATED" and s.get("notify"):
             notify(s)
@@ -99,11 +121,14 @@ else:
         if op=="stop":
             s.update(vm="STOPPING",stop_retry=now+90,notify=True)
         else:
-            s.update(vm="STARTING",retry=now+60,last=now,beat=0,busy=False)
+            s.update(vm="STARTING",retry=now+60,last=now,started=now,beat=0,busy=False)
         ref.set(s)
 
     def reply(text):
         return jsonify(method="sendMessage",chat_id=int(owner),text=text)
+
+    def next_queued():
+        return next(jobs.order_by("order").limit(1).stream(), None)
 
     @app.post("/phone-wake")
     def mobile():
@@ -112,13 +137,13 @@ else:
             if s.get("locked"):
                 return jsonify(status="locked"),423
             try:
-                refresh(s)
-                event = request.get_json().get("event", "open")
+                info=refresh(s)
+                event = (request.get_json(silent=True) or {}).get("event", "open")
                 result,code=mobile_event(s,s["checked"],event)
                 if code in (200,202):
                     ref.set(s)
                 if result=="queued":
-                    power(s,s["checked"])
+                    power(s,s["checked"],info=info)
                 return jsonify(status=result),code
             except Exception:
                 return jsonify(status="check_failed"),503
@@ -141,30 +166,43 @@ else:
                     return reply("Could not verify Google Cloud status. Please try again later.")
                 sec=int(s.get("used",0))
                 mode="Locked" if s.get("locked") else "Unlocked"
-                return reply(f"VM {s['vm']} · {mode} · Monthly estimate {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150h · Pending {s.get('pending',0)}")
+                rem=int(s.get("stay_until",0))-s["checked"]
+                stay=""
+                if rem>0:
+                    stay=f" · Stay {rem//3600}h{rem%3600//60:02}m" if rem>=3600 else f" · Stay {max(1,rem//60)}m"
+                return reply(f"VM {s['vm']} · {mode}{stay} · Monthly estimate {sec//3600}:{sec//60%60:02}:{sec%60:02} / 150h · Pending {s.get('pending',0)}")
             job=jobs.document(str(data["update_id"]))
             if job.get().exists:
                 return jsonify({})
             queued=cmd=="task"
             stopping=cmd in ("/lock","/sleep")
-            if queued and s.get("locked"):
+            if (queued or cmd=="/stay") and s.get("locked"):
                 job.create({"at":now,"expires":datetime.fromtimestamp(now+604800,timezone.utc)})
-                return reply("Locked. Message was not queued. Send /wake to unlock.")
+                return reply("Locked. Request was not applied. Send /wake to unlock." if cmd=="/stay" else "Locked. Message was not queued. Send /wake to unlock.")
             if not stopping and s.get("used",0)>=LIMIT and s.get("month")==datetime.now(timezone.utc).strftime("%Y-%m"):
                 return reply("Monthly runtime limit reached. Task was not queued.")
             if queued and s.get("pending",0)>=24:
-                return reply("Queue is full. Please try again later.")
+                if next_queued() is not None:
+                    return reply("Queue is full. Please try again later.")
+                s["pending"]=0
             if stopping:
                 if s.get("pending"):
-                    return reply("Pending work exists. Command was not applied.")
+                    if next_queued() is not None:
+                        return reply("Pending work exists. Command was not applied.")
+                    s["pending"]=0
                 if cmd=="/lock":
                     s["locked"]=True
                 clear_mobile(s)
+                s.pop("stay_until",None)
                 s.update(sleep=True,wake=False)
             else:
                 if cmd=="/wake":
                     s["locked"]=False
-                s.pop("close_at",None)
+                if cmd=="/stay":
+                    clear_mobile(s)
+                    s["stay_until"]=now+STAY_LIMIT
+                else:
+                    s.pop("close_at",None)
                 s.update(last=now,wake=True,sleep=False)
             batch=db.batch()
             row={"at":now,"expires":datetime.fromtimestamp(now+604800,timezone.utc)}
@@ -174,7 +212,7 @@ else:
             batch.create(job,row)
             batch.set(ref,s)
             batch.commit()
-            if stopping or cmd=="/wake" or s.get("vm")!="RUNNING":
+            if stopping or cmd in ("/wake","/stay") or s.get("vm")!="RUNNING":
                 try:
                     power(s,now)
                 except Exception:
@@ -186,6 +224,11 @@ else:
                 if s["vm"]=="STOPPING":
                     return reply(prefix+"Stopping now. You will be notified once it halts.")
                 return reply(prefix+"Shutdown queued. Checking active work and server status.")
+            if cmd=="/stay":
+                hours=STAY_LIMIT//3600
+                if s["vm"]!="RUNNING":
+                    return reply(f"Stay mode active for {hours}h. Starting the VM.")
+                return reply(f"Stay mode active for {hours}h. Send /sleep when done.")
             if s["vm"]!="RUNNING":
                 return reply("Request received. Starting the VM.")
             if cmd=="/wake":
@@ -201,7 +244,7 @@ else:
 
     @app.post("/pull")
     def pull():
-        data=request.get_json()
+        data=request.get_json(silent=True) or {}
         now=int(time.time())
         with lock:
             s=read()
@@ -220,14 +263,17 @@ else:
                     batch.update(doc,{"payload":firestore.DELETE_FIELD,"order":firestore.DELETE_FIELD})
                     batch.set(ref,s)
                     batch.commit()
+            first=None
+            if s.get("pending",0)>0:
+                first=next_queued()
+                if first is None:
+                    s["pending"]=0
             s["wake"]=bool(s.get("pending")) and not s.get("locked")
             ref.set(s)
             # Also check at the live heartbeat cadence, not just the minute tick.
             if decide(s,"RUNNING",now) == "stop":
                 power(s,now)
                 return jsonify({})
-            if s["wake"]:
-                first=next(jobs.order_by("order").limit(1).stream(),None)
-                if first:
-                    return jsonify(first.to_dict()["payload"])
+            if s["wake"] and first is not None:
+                return jsonify(first.to_dict()["payload"])
             return jsonify({})

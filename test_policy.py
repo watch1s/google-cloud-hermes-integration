@@ -38,10 +38,12 @@ class Policy(unittest.TestCase):
             ("/wake", "/wake"),
             ("/sleep", "/sleep"),
             ("/lock", "/lock"),
+            ("/stay", "/stay"),
             ("/durum", "/status"),
             ("/uyandir", "/wake"),
             ("/uyut", "/sleep"),
             ("/kilitle", "/lock"),
+            ("/tut", "/stay"),
             ("plain message", "task"),
         ]
         for text, expected in cases:
@@ -106,29 +108,32 @@ class Policy(unittest.TestCase):
             self.assertEqual(decide(s,"TERMINATED",810),"start")
 
     def test_phone_close(self):
-        from cloud.policy import mobile_event
+        from cloud.policy import mobile_event, CLOSE_DELAY
+        self.assertEqual(CLOSE_DELAY, 600)
         s=dict(vm="RUNNING",last=0,beat=800)
         self.assertEqual(mobile_event(s,790,"open")[1],200)
         self.assertIsNone(decide(s,"RUNNING",800))
         self.assertEqual(mobile_event(s,800,"close"),("scheduled",202))
         for event in ["close","present"]:
             self.assertEqual(mobile_event(s,840,event),("ignored",200))
-        self.assertIsNone(decide(s,"RUNNING",859))
-        self.assertEqual(decide(s,"RUNNING",860),"stop")
-        for prop in [dict(busy=True),dict(pending=1),dict(beat=600)]:
-            self.assertIsNone(decide({**s,**prop},"RUNNING",860))
+        s["beat"]=1390
+        self.assertIsNone(decide(s,"RUNNING",1399))
+        self.assertEqual(decide(s,"RUNNING",1400),"stop")
+        for prop in [dict(busy=True),dict(pending=1),dict(beat=1100)]:
+            self.assertIsNone(decide({**s,**prop},"RUNNING",1400))
 
     def test_reopen_and_fallback(self):
-        from cloud.policy import mobile_event
+        from cloud.policy import mobile_event, MOBILE_LIMIT
+        self.assertEqual(MOBILE_LIMIT, 7200)
         s=dict(vm="RUNNING",last=0,beat=860)
         for t,event in [(790,"open"),(800,"close"),(859,"open"),(970,"present")]:
             mobile_event(s,t,event)
         self.assertIsNone(decide(s,"RUNNING",860))
-        s["beat"]=2650
-        self.assertIsNone(decide(s,"RUNNING",2658))
-        self.assertEqual(decide(s,"RUNNING",2659),"stop")
+        s["beat"]=8050
+        self.assertIsNone(decide(s,"RUNNING",8058))
+        self.assertEqual(decide(s,"RUNNING",8059),"stop")
         for prop in [dict(sleep=True),dict(used=LIMIT)]:
-            self.assertEqual(decide({**s,**prop},"RUNNING",2658),"stop")
+            self.assertEqual(decide({**s,**prop},"RUNNING",8058),"stop")
 
     def test_no_accidental_start(self):
         from cloud.policy import mobile_event
@@ -138,15 +143,119 @@ class Policy(unittest.TestCase):
             self.assertIsNone(decide(s,"TERMINATED",800))
 
     def test_mobile_guard(self):
-        from cloud.policy import mobile_event, heartbeat
+        from cloud.policy import mobile_event, heartbeat, ACTIVE_EXTEND
+        self.assertEqual(ACTIVE_EXTEND, 1800)
         s=dict(vm="RUNNING",last=0)
         mobile_event(s,1000,"open")
-        self.assertEqual(s["foreground_until"],2800)
+        self.assertEqual(s["foreground_until"],8200)
         heartbeat(s,False,1361)
         self.assertIsNone(decide(s,"RUNNING",1361))
-        self.assertEqual(mobile_event(s,2799,"present"),("ignored",200))
-        heartbeat(s,True,2800)
-        self.assertIsNone(decide(s,"RUNNING",2800))
-        heartbeat(s,False,2806)
-        self.assertEqual(decide(s,"RUNNING",2806),"stop")
-        self.assertIsNone(decide({**s,"pending":1},"RUNNING",2806))
+        self.assertEqual(mobile_event(s,8199,"present"),("ignored",200))
+        # Busy work near the 2h mark extends foreground_until by ACTIVE_EXTEND (30m), NOT full 2h.
+        heartbeat(s,True,8200)
+        self.assertEqual(s["foreground_until"],10000)
+        self.assertIsNone(decide(s,"RUNNING",8200))
+        # Finishing work does NOT immediately stop the VM 6 seconds later.
+        heartbeat(s,False,8206)
+        self.assertEqual(s["foreground_until"],10006)
+        self.assertIsNone(decide(s,"RUNNING",8206))
+        # Stops once the 30m post-activity window expires.
+        heartbeat(s,False,10005)
+        self.assertIsNone(decide(s,"RUNNING",10005))
+        heartbeat(s,False,10006)
+        self.assertEqual(decide(s,"RUNNING",10006),"stop")
+        self.assertIsNone(decide({**s,"pending":1},"RUNNING",10006))
+
+    def test_close_delay_pushes_forward_while_busy(self):
+        from cloud.policy import mobile_event, heartbeat, CLOSE_DELAY
+        s = dict(vm="RUNNING", last=0, beat=1000)
+        mobile_event(s, 1000, "open")
+        mobile_event(s, 1010, "close")
+        self.assertEqual(s["close_at"], 1010 + CLOSE_DELAY)
+        # Agent stays busy past original close_at.
+        heartbeat(s, True, 1700)
+        self.assertEqual(s["close_at"], 1700 + CLOSE_DELAY)
+        heartbeat(s, False, 1710)
+        self.assertEqual(s["close_at"], 1710 + CLOSE_DELAY)
+        # Must NOT stop immediately after busy ends; waits full CLOSE_DELAY.
+        self.assertIsNone(decide(s, "RUNNING", 1710))
+        s["beat"] = 1710 + CLOSE_DELAY - 1
+        self.assertIsNone(decide(s, "RUNNING", 1710 + CLOSE_DELAY - 1))
+        s["beat"] = 1710 + CLOSE_DELAY
+        self.assertEqual(decide(s, "RUNNING", 1710 + CLOSE_DELAY), "stop")
+
+    def test_stay_blocks_idle_and_close_but_allows_sleep_limit_and_stale_worker(self):
+        from cloud.policy import mobile_event, STAY_LIMIT
+        self.assertEqual(STAY_LIMIT, 14400)
+        s = dict(vm="RUNNING", last=100, beat=5000, started=100, stay_until=15400, foreground_until=2000)
+        # Active /stay blocks idle/foreground_until stop.
+        self.assertIsNone(decide(s, "RUNNING", 5000))
+        # Mobile close during /stay clears stale mobile timers and returns stay_active.
+        self.assertEqual(mobile_event(s, 5000, "close"), ("stay_active", 200))
+        self.assertNotIn("foreground_until", s)
+        self.assertNotIn("close_at", s)
+        # Explicit /sleep and monthly LIMIT still stop during /stay.
+        self.assertEqual(decide({**s, "sleep": True}, "RUNNING", 5000), "stop")
+        self.assertEqual(decide({**s, "used": LIMIT}, "RUNNING", 5000), "stop")
+        # Dead/crashed worker past STALE_FORCE_STOP overrides /stay fail-safe.
+        self.assertEqual(decide(s, "RUNNING", 5600), "stop")
+        # Once stay_until expires with fresh beat and idle, normal stop applies.
+        s_exp = {**s, "beat": 15400}
+        self.assertEqual(decide(s_exp, "RUNNING", 15400), "stop")
+
+    def test_observe_preserves_stay_until_while_wake_is_true(self):
+        from cloud.policy import observe
+        s = {"checked": 100, "used": 0, "month": "1970-01", "wake": True, "stay_until": 15000}
+        observe(s, {"status": "TERMINATED"}, 200)
+        self.assertEqual(s.get("stay_until"), 15000)
+        s["wake"] = False
+        observe(s, {"status": "TERMINATED"}, 210)
+        self.assertNotIn("stay_until", s)
+
+    def test_valid_webhook_secret_and_update_split(self):
+        from cloud.policy import valid_webhook_secret, valid_update
+        self.assertTrue(valid_webhook_secret("key", "key"))
+        for supplied, expected in [("wrong", "key"), ("", "key"), ("key", "")]:
+            self.assertFalse(valid_webhook_secret(supplied, expected))
+        self.assertTrue(valid_update(self.data, "5"))
+        self.assertFalse(valid_update(self.data, "42"))
+        photo_update = {
+            "update_id": 2,
+            "message": {
+                "from": {"id": 5, "is_bot": False},
+                "chat": {"type": "private", "id": 5},
+                "photo": [{"file_id": "abc"}],
+            },
+        }
+        self.assertFalse(valid_update(photo_update, "5"))
+
+    def test_observe_tracks_started_and_resets_on_terminated(self):
+        from cloud.policy import observe
+        s = {"checked": 100, "used": 0, "month": "1970-01"}
+        observe(s, {"status": "RUNNING", "lastStartTimestamp": "1970-01-01T00:07:00+00:00"}, 500)
+        self.assertEqual(s["started"], 420)
+        observe(s, {"status": "TERMINATED", "lastStartTimestamp": "1970-01-01T00:07:00+00:00"}, 900)
+        self.assertEqual(s["started"], 0)
+
+    def test_stale_heartbeat_force_stop(self):
+        from cloud.policy import BEAT_FRESH, STALE_FORCE_STOP
+        self.assertEqual(BEAT_FRESH, 100)
+        self.assertEqual(STALE_FORCE_STOP, 600)
+        # Fresh busy heartbeat is always protected even on sleep/lock/LIMIT.
+        fresh_busy = {"beat": 1000, "started": 900, "last": 1000, "busy": True, "sleep": True, "locked": True, "used": LIMIT}
+        self.assertIsNone(decide(fresh_busy, "RUNNING", 1050))
+        # Stale heartbeat below STALE_FORCE_STOP is still protected.
+        stale_grace = {"beat": 1000, "started": 900, "last": 1000, "busy": True, "sleep": True, "locked": True}
+        self.assertIsNone(decide(stale_grace, "RUNNING", 1599))
+        # Stale heartbeat at/past STALE_FORCE_STOP triggers stop for sleep, LIMIT, or idle (even if stale busy=True).
+        self.assertEqual(decide(stale_grace, "RUNNING", 1600), "stop")
+        self.assertEqual(decide({"beat": 1000, "started": 900, "last": 1000, "busy": True}, "RUNNING", 1600), "stop")
+        self.assertEqual(decide({"beat": 1000, "started": 900, "last": 1550, "used": LIMIT}, "RUNNING", 1600), "stop")
+        self.assertIsNone(decide({**stale_grace, "pending": 1}, "RUNNING", 1600))
+        # Worker dead since boot (beat=0, started known).
+        boot_dead = {"beat": 0, "started": 1000, "last": 1000, "sleep": True}
+        self.assertIsNone(decide(boot_dead, "RUNNING", 1599))
+        self.assertEqual(decide(boot_dead, "RUNNING", 1600), "stop")
+        # Unknown timestamps (neither beat nor started recorded) must not blindly force-stop.
+        self.assertIsNone(decide({"beat": 0, "last": 1000, "sleep": True}, "RUNNING", 2000))
+

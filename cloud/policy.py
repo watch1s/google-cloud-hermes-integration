@@ -4,22 +4,31 @@ import re
 
 LIMIT = 150 * 3600
 IDLE = 360
-MOBILE_LIMIT = 30 * 60
+MOBILE_LIMIT = 2 * 3600
+ACTIVE_EXTEND = 30 * 60
+CLOSE_DELAY = 10 * 60
+STAY_LIMIT = 4 * 3600
+BEAT_FRESH = 100
+STALE_FORCE_STOP = 600
 COMMANDS = {
     "/status": "/status",
     "/wake": "/wake",
     "/sleep": "/sleep",
     "/lock": "/lock",
+    "/stay": "/stay",
     "/durum": "/status",
     "/uyandir": "/wake",
     "/uyut": "/sleep",
     "/kilitle": "/lock",
+    "/tut": "/stay",
 }
 
 
-def validate(data, supplied, expected, owner):
-    if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
-        return False
+def valid_webhook_secret(supplied, expected):
+    return bool(expected) and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def valid_update(data, owner):
     if not isinstance(data, dict) or type(data.get("update_id")) is not int:
         return False
     callback = data.get("callback_query")
@@ -39,6 +48,10 @@ def validate(data, supplied, expected, owner):
                  else isinstance(msg.get("text"), str)))
 
 
+def validate(data, supplied, expected, owner):
+    return valid_webhook_secret(supplied, expected) and valid_update(data, owner)
+
+
 def command(data):
     text = data.get("message", {}).get("text", "")
     if re.fullmatch(r"/start [0-9a-f]{24}", text):
@@ -53,12 +66,22 @@ def decide(state, vm, now):
     if vm == "RUNNING" and (state.get("locked") or not state.get("wake")):
         if state.get("pending") or now < state.get("stop_retry",0):
             return None
-        if state.get("busy") or now - state.get("beat", 0) > 100:
-            return None
+        beat = state.get("beat", 0)
+        fresh = beat > 0 and now - beat <= BEAT_FRESH
+        if fresh:
+            if state.get("busy"):
+                return None
+        else:
+            alive_at = max(beat, state.get("started", 0))
+            if not alive_at or now - alive_at < STALE_FORCE_STOP:
+                return None
         deadline = state.get("close_at") or state.get("foreground_until")
         idle = (now >= deadline if deadline else
                 now - state.get("last", now) >= IDLE)
-        if state.get("sleep") or idle or state.get("used", 0) >= LIMIT:
+        stay_active = fresh and now < state.get("stay_until", 0)
+        if state.get("sleep") or state.get("used", 0) >= LIMIT:
+            return "stop"
+        if not stay_active and idle:
             return "stop"
     return None
 
@@ -74,13 +97,15 @@ def observe(s, info, now):
     boundary = int(dt.replace(day=1,hour=0,minute=0,second=0).timestamp())
     vm = info["status"]
     if vm == "RUNNING":
+        s["started"] = start
         since = max(start, boundary, s.get("checked",now))
         if s.get("vm") != "STOPPING" or now >= s.get("stop_retry",0):
             s["used"] = s.get("used",0) + max(0,now-since)
     if vm == "TERMINATED":
-        s.update(beat=0,busy=False,sleep=False,stop_retry=0)
+        s.update(beat=0,busy=False,sleep=False,stop_retry=0,started=0)
         if not s.get("wake"):
             clear_mobile(s)
+            s.pop("stay_until", None)
     s.update(vm=vm,checked=now)
     if s.get("locked"):
         s["wake"]=False
@@ -90,6 +115,10 @@ def heartbeat(s, busy, now):
     # Begin the full idle interval on the first confirmed idle sample.
     if busy or s.get("busy") or s.get("vm") != "RUNNING":
         s["last"] = now
+        if s.get("foreground_until"):
+            s["foreground_until"] = max(s["foreground_until"], now + ACTIVE_EXTEND)
+        if s.get("close_at"):
+            s["close_at"] = max(s["close_at"], now + CLOSE_DELAY)
     s.update(beat=now, busy=busy, vm="RUNNING")
 
 
@@ -117,10 +146,13 @@ def mobile_event(s, now, event):
         return "invalid", 400
     if s.get("locked"):
         return "locked", 423
+    if now < s.get("stay_until", 0):
+        clear_mobile(s)
+        return "stay_active", 200
     if not s.get("foreground_until"):
         return "ignored", 200
     clear_mobile(s)
-    s["close_at"] = now + 60
+    s["close_at"] = now + CLOSE_DELAY
     return "scheduled", 202
 
 

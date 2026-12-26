@@ -6,8 +6,8 @@ Start with a dedicated project, a working Hermes Agent installation, a private T
 
 ## 1. Separate the public relay from VM control
 
-1. Prepare a Linux VM with 4 GB RAM and a persistent disk. The [controller](../cloud/app.py) targets `hermes-agent` in `us-central1-a`. Change those constants before building if you choose another name or zone. Use IAP for SSH and restrict TCP 22 to the IAP source range. Keep gateway ports private. Allow outbound HTTPS and DNS.
-2. Enable Compute Engine, Cloud Run, Firestore, Cloud Scheduler, Secret Manager, Cloud Build and Artifact Registry. Create the default Firestore database in Native mode. The service stores state in `system/state` and Telegram updates in `updates`. Review retention before enabling TTL on `expires`. Expiring undelivered jobs can leave the pending counter out of sync.
+1. Prepare a Linux VM with 4 GB RAM and a persistent disk. The [controller](../cloud/app.py) defaults to `hermes-agent` in `us-central1-a` and can be overridden with optional `INSTANCE` and `ZONE` environment variables. Use IAP for SSH and restrict TCP 22 to the IAP source range. Keep gateway ports private. Allow outbound HTTPS and DNS.
+2. Enable Compute Engine, Cloud Run, Firestore, Cloud Scheduler, Secret Manager, Cloud Build and Artifact Registry. Create the default Firestore database in Native mode. The service stores state in `system/state` and Telegram updates in `updates`. Review retention before enabling TTL on `expires`; if expired jobs leave `pending` above zero while the queue is empty, `/pull` and `/sleep`/`/lock` automatically reconcile it back to zero.
 3. Keep the Telegram bot token, webhook secret and phone key separate. Generate 32 random bytes for the phone key and encode them as 64 lowercase hex characters. Store that text without a trailing newline in Secret Manager. Hash the **text** with SHA-256 for the relay. Keep the original value on the phone.
 4. Build the [Dockerfile](../cloud/Dockerfile) with only `cloud/` as the build context. Set PROJECT, REPOSITORY and TAG in your shell first.
 
@@ -20,8 +20,8 @@ Deploy the controller first, then the relay. Both use the same image. OWNER is t
 
 | Service | Configuration | Access |
 |---|---|---|
-| hermes-control | MODE=control, PROJECT, OWNER, BOT_TOKEN | Require IAM. Grant the runtime identity Firestore access and get/start/stop on the target VM. |
-| hermes-relay | MODE=relay, CONTROL, OWNER, WEBHOOK_SECRET, PHONE_SHA256 | Public entry points POST /wake and /telegram authenticate requests in the app. Grant the relay identity permission to invoke the controller. |
+| hermes-control | MODE=control, PROJECT, OWNER, BOT_TOKEN (optional: ZONE, INSTANCE) | Require IAM. Grant the runtime identity Firestore access and get/start/stop on the target VM. |
+| hermes-relay | MODE=relay, CONTROL, OWNER, WEBHOOK_SECRET, PHONE_SHA256 | Public entry points POST /wake and /telegram authenticate requests in the app (valid secret with ignored/non-text Telegram updates returns HTTP 200 to avoid retry loops). Grant the relay identity permission to invoke the controller. |
 
 Use one controller instance, concurrency one and one Gunicorn worker. The state lock is process-local. Drain pending work before upgrades and avoid split traffic. The VM worker and scheduler also require permission to invoke the controller. These invoker grants cover the whole service. Schedule an authenticated POST to CONTROL/tick every minute with the controller base URL as the OIDC audience.
 

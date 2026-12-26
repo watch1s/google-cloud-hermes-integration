@@ -3,6 +3,8 @@ Description=Hermes Cloud delivery
 After=network-online.target hermes-cloud-gateway.service
 Wants=network-online.target hermes-cloud-gateway.service
 [Service]
+User=hermes-delivery
+Group=hermes-delivery
 EnvironmentFile=/etc/hermes-cloud/delivery.env
 ExecStart=/usr/bin/python3 -I /opt/hermes-cloud/worker.py
 StateDirectory=hermes-delivery
@@ -13,6 +15,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
+AmbientCapabilities=CAP_DAC_READ_SEARCH
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 [Install]
 WantedBy=multi-user.target
